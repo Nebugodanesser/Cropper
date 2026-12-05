@@ -1,0 +1,46 @@
+/* Cropper — small additions on top of the Adwaita theme. */
+
+.video-frame {
+  background-color: #000000;
+  border-radius: 12px;
+}
+
+.video-surface {
+  background-color: #000000;
+}
+
+/* GtkVideo draws its own play icon and hover controls; the preview has a
+ * dedicated control bar below, so keep the picture clean. */
+.video-surface .osd {
+  opacity: 0;
+}
+
+.time-label {
+  font-feature-settings: "tnum";
+}
+
+/* Conversion progress: a compact header row, a slim rounded bar and a
+ * details line, with a little breathing room around the group. */
+.progress-title {
+  font-weight: 600;
+}
+
+.progress-percent {
+  font-weight: 600;
+  font-feature-settings: "tnum";
+}
+
+.conversion-progress {
+  min-height: 8px;
+  margin-top: 2px;
+}
+
+.conversion-progress > trough {
+  min-height: 8px;
+  border-radius: 999px;
+}
+
+.conversion-progress > trough > progress {
+  min-height: 8px;
+  border-radius: 999px;
+}

@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.cropper.Cropper</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Cropper</name>
+  <summary>Trim and convert videos</summary>
+  <summary xml:lang="ru">Обрезка и конвертация видео</summary>
+  <description>
+    <p>
+      Cropper is a small GNOME video trimmer and converter. Choose a video, set
+      the start and end points, pick an output format and save the result.
+      Trimming and conversion are powered by FFmpeg, with H.264, VP9, Matroska,
+      GIF, MP3 and stream-copy presets.
+    </p>
+    <p xml:lang="ru">
+      Cropper — небольшая программа для обрезки и конвертации видео в GNOME.
+      Выберите видео, задайте начало и конец, выберите формат и сохраните
+      результат. Обработка выполняется с помощью FFmpeg: доступны H.264, VP9,
+      Matroska, GIF, MP3 и копирование без перекодирования.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/Nebugodanesser/Cropper</url>
+  <url type="bugtracker">https://github.com/Nebugodanesser/Cropper/issues</url>
+  <launchable type="desktop-id">io.github.cropper.Cropper.desktop</launchable>
+  <provides>
+    <binary>cropper</binary>
+  </provides>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>GNOME</category>
+  </categories>
+  <developer id="io.github.cropper">
+    <name>Cropper contributors</name>
+  </developer>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-05" type="stable">
+      <description>
+        <p>First release: trimming, conversion presets, video preview, light and dark themes, English and Russian interfaces.</p>
+      </description>
+    </release>
+  </releases>
+</component>

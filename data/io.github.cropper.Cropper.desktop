@@ -1,0 +1,15 @@
+[Desktop Entry]
+Name=Cropper
+GenericName=Video Trimmer
+GenericName[ru]=Обрезка видео
+Comment=Trim and convert videos
+Comment[ru]=Обрезка и конвертация видео
+Exec=cropper %f
+Icon=io.github.cropper.Cropper
+Terminal=false
+Type=Application
+Categories=AudioVideo;Video;
+Keywords=video;trim;cut;crop;convert;transcode;ffmpeg;
+Keywords[ru]=видео;обрезать;конвертировать;ffmpeg;
+StartupNotify=true
+MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;audio/mpeg;audio/ogg;audio/x-wav;

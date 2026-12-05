@@ -1,0 +1,38 @@
+[package]
+name = "cropper"
+version = "1.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Minimal video trimmer and converter powered by FFmpeg"
+license = "MIT"
+authors = ["Nebugodanesser"]
+repository = "https://github.com/Nebugodanesser/Cropper"
+
+[package.metadata.deb]
+maintainer = "Nebugodanesser <nebugodanesser@users.noreply.github.com>"
+copyright = "2026, Cropper contributors"
+changelog = "debian/changelog"
+section = "video"
+priority = "optional"
+depends = "$auto, ffmpeg, libgtk-4-media-gstreamer, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, gstreamer1.0-gl, gstreamer1.0-pulseaudio, xdg-utils"
+extended-description = "A small, friendly video trimmer and converter for GNOME with light and dark themes, English and Russian interfaces, and FFmpeg under the hood."
+assets = [
+  ["target/release/cropper", "usr/bin/", "755"],
+  ["data/io.github.cropper.Cropper.desktop", "usr/share/applications/", "644"],
+  ["data/io.github.cropper.Cropper.metainfo.xml", "usr/share/metainfo/", "644"],
+  ["assets/icons/scalable/apps/io.github.cropper.Cropper.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
+  ["locales/en.toml", "usr/share/cropper/locales/", "644"],
+  ["locales/ru.toml", "usr/share/cropper/locales/", "644"],
+]
+
+[build-dependencies]
+glib-build-tools = "0.20"
+
+[dependencies]
+gtk = { package = "gtk4", version = "0.9", features = ["v4_6"] }
+adw = { package = "libadwaita", version = "0.7", features = ["v1_1"] }
+glib = "0.20"
+gio = "0.20"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
