@@ -59,6 +59,11 @@ uninstall:
 	rm -f $(DESTDIR)$(METAINFODIR)/$(APP_ID).metainfo.xml
 	rm -f $(DESTDIR)$(ICONDIR)/$(APP_ID).svg
 	rm -rf $(DESTDIR)$(LOCALEDIR)
+	# Refresh the cache after removing the icon; a stale cache would keep
+	# pointing at the deleted SVG and hide the icon from the system theme.
+	-gtk-update-icon-cache -qtf $(DESTDIR)$(DATADIR)/icons/hicolor 2>/dev/null || true
+	-update-desktop-database $(DESTDIR)$(APPDIR) 2>/dev/null || true
+	-appstreamcli refresh-cache --force 2>/dev/null || true
 
 clean:
 	cargo clean
