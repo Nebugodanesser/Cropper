@@ -6,6 +6,10 @@
   <name>Cropper</name>
   <summary>Trim and convert videos</summary>
   <summary xml:lang="ru">Обрезка и конвертация видео</summary>
+  <summary xml:lang="zh_CN">裁剪和转换视频</summary>
+  <summary xml:lang="es">Recorta y convierte vídeos</summary>
+  <summary xml:lang="fr">Rogner et convertir des vidéos</summary>
+  <summary xml:lang="de">Videos schneiden und konvertieren</summary>
   <description>
     <p>
       Cropper is a small GNOME video trimmer and converter. Choose a video, set
@@ -18,6 +22,30 @@
       Выберите видео, задайте начало и конец, выберите формат и сохраните
       результат. Обработка выполняется с помощью FFmpeg: доступны H.264, VP9,
       Matroska, GIF, MP3 и копирование без перекодирования.
+    </p>
+    <p xml:lang="zh_CN">
+      Cropper 是一款小巧的 GNOME 视频裁剪和转换工具。选择视频，设置开始和结束时间，
+      选择输出格式并保存结果。裁剪和转换由 FFmpeg 提供支持，包含 H.264、VP9、
+      Matroska、GIF、MP3 以及无需重新编码的流复制预设。
+    </p>
+    <p xml:lang="es">
+      Cropper es un pequeño recortador y convertidor de vídeo para GNOME. Elige un
+      vídeo, establece los puntos de inicio y fin, selecciona un formato de salida y
+      guarda el resultado. El recorte y la conversión usan FFmpeg, con ajustes
+      predefinidos para H.264, VP9, Matroska, GIF, MP3 y copia directa sin recodificar.
+    </p>
+    <p xml:lang="fr">
+      Cropper est un petit outil de découpe et de conversion de vidéos pour GNOME.
+      Choisissez une vidéo, définissez les points de début et de fin, sélectionnez
+      un format de sortie et enregistrez le résultat. La découpe et la conversion
+      sont assurées par FFmpeg, avec des préréglages H.264, VP9, Matroska, GIF, MP3
+      et copie directe sans réencodage.
+    </p>
+    <p xml:lang="de">
+      Cropper ist ein kleiner Videozuschnitt- und -konverter für GNOME. Wähle ein
+      Video aus, lege Anfang und Ende fest, wähle ein Ausgabeformat und speichere
+      das Ergebnis. Zuschneiden und Konvertieren übernimmt FFmpeg, mit Voreinstellungen
+      für H.264, VP9, Matroska, GIF, MP3 und direktes Kopieren ohne Neukodierung.
     </p>
   </description>
   <url type="homepage">https://github.com/Nebugodanesser/Cropper</url>
@@ -36,9 +64,14 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-06" type="stable">
+      <description>
+        <p>Adds Simplified Chinese, Spanish, French and German interfaces, follows the system language for all supported languages, and fixes the freeze when changing language.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-05" type="stable">
       <description>
-        <p>First release: trimming, conversion presets, video preview, light and dark themes, English and Russian interfaces.</p>
+        <p>First release: trimming, conversion presets, video preview, light and dark themes, and English and Russian interfaces.</p>
       </description>
     </release>
   </releases>

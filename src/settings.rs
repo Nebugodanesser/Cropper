@@ -22,6 +22,11 @@ pub enum Language {
     System,
     En,
     Ru,
+    #[serde(rename = "zh_CN")]
+    ZhCn,
+    Es,
+    Fr,
+    De,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,6 +128,10 @@ mod tests {
         for (code, language) in [
             ("en", Language::En),
             ("ru", Language::Ru),
+            ("zh_CN", Language::ZhCn),
+            ("es", Language::Es),
+            ("fr", Language::Fr),
+            ("de", Language::De),
             ("system", Language::System),
         ] {
             let parsed: Settings = toml::from_str(&format!("language = \"{code}\"")).unwrap();

@@ -8,11 +8,19 @@ use crate::settings::Language;
 
 pub const EN_TOML: &str = include_str!("../locales/en.toml");
 pub const RU_TOML: &str = include_str!("../locales/ru.toml");
+pub const ZH_CN_TOML: &str = include_str!("../locales/zh_CN.toml");
+pub const ES_TOML: &str = include_str!("../locales/es.toml");
+pub const FR_TOML: &str = include_str!("../locales/fr.toml");
+pub const DE_TOML: &str = include_str!("../locales/de.toml");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     En,
     Ru,
+    ZhCn,
+    Es,
+    Fr,
+    De,
 }
 
 impl Lang {
@@ -20,6 +28,10 @@ impl Lang {
         match self {
             Lang::En => "en",
             Lang::Ru => "ru",
+            Lang::ZhCn => "zh_CN",
+            Lang::Es => "es",
+            Lang::Fr => "fr",
+            Lang::De => "de",
         }
     }
 }
@@ -35,6 +47,10 @@ impl I18n {
             Language::System => detect_system_lang(),
             Language::En => Lang::En,
             Language::Ru => Lang::Ru,
+            Language::ZhCn => Lang::ZhCn,
+            Language::Es => Lang::Es,
+            Language::Fr => Lang::Fr,
+            Language::De => Lang::De,
         };
         Self::load_for(lang)
     }
@@ -44,6 +60,10 @@ impl I18n {
         let embedded = match lang {
             Lang::En => EN_TOML,
             Lang::Ru => RU_TOML,
+            Lang::ZhCn => ZH_CN_TOML,
+            Lang::Es => ES_TOML,
+            Lang::Fr => FR_TOML,
+            Lang::De => DE_TOML,
         };
         strings.extend(parse_toml(embedded));
 
@@ -88,6 +108,10 @@ impl I18n {
             Language::System => 0,
             Language::En => 1,
             Language::Ru => 2,
+            Language::ZhCn => 3,
+            Language::Es => 4,
+            Language::Fr => 5,
+            Language::De => 6,
         }
     }
 
@@ -95,6 +119,10 @@ impl I18n {
         match index {
             1 => Language::En,
             2 => Language::Ru,
+            3 => Language::ZhCn,
+            4 => Language::Es,
+            5 => Language::Fr,
+            6 => Language::De,
             _ => Language::System,
         }
     }
@@ -115,8 +143,8 @@ fn locale_dirs() -> Vec<PathBuf> {
     ]
 }
 
-/// The interface follows the system language when it is English or Russian,
-/// and falls back to English everywhere else.
+/// The interface follows the system language when it is one of the supported
+/// languages, and falls back to English everywhere else.
 fn detect_system_lang() -> Lang {
     let variables = ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"];
     for variable in variables {
@@ -129,6 +157,10 @@ fn detect_system_lang() -> Lang {
                     .to_ascii_lowercase();
                 match code.as_str() {
                     "ru" => return Lang::Ru,
+                    "zh" => return Lang::ZhCn,
+                    "es" => return Lang::Es,
+                    "fr" => return Lang::Fr,
+                    "de" => return Lang::De,
                     "en" => return Lang::En,
                     _ => {}
                 }
@@ -145,15 +177,34 @@ mod tests {
     #[test]
     fn translations_have_same_keys() {
         let en = parse_toml(EN_TOML);
-        let ru = parse_toml(RU_TOML);
-        for key in en.keys() {
-            assert!(ru.contains_key(key), "missing Russian translation: {key}");
+        for (name, text) in [
+            ("Russian", RU_TOML),
+            ("Simplified Chinese", ZH_CN_TOML),
+            ("Spanish", ES_TOML),
+            ("French", FR_TOML),
+            ("German", DE_TOML),
+        ] {
+            let translated = parse_toml(text);
+            for key in en.keys() {
+                assert!(
+                    translated.contains_key(key),
+                    "missing {name} translation: {key}"
+                );
+            }
         }
     }
 
     #[test]
     fn language_index_roundtrips() {
-        for language in [Language::System, Language::En, Language::Ru] {
+        for language in [
+            Language::System,
+            Language::En,
+            Language::Ru,
+            Language::ZhCn,
+            Language::Es,
+            Language::Fr,
+            Language::De,
+        ] {
             assert_eq!(
                 I18n::language_from_index(I18n::language_index(language)),
                 language
@@ -163,11 +214,31 @@ mod tests {
 
     #[test]
     fn every_language_loads_its_translation() {
-        assert_eq!(I18n::load(Language::En).t("app_name"), "Cropper");
-        assert_eq!(I18n::load(Language::Ru).t("app_name"), "Cropper");
+        for language in [
+            Language::En,
+            Language::Ru,
+            Language::ZhCn,
+            Language::Es,
+            Language::Fr,
+            Language::De,
+        ] {
+            let i18n = I18n::load(language);
+            assert_eq!(i18n.t("app_name"), "Cropper");
+            assert_ne!(i18n.t("settings"), "settings");
+        }
         assert_eq!(
             I18n::load(Language::Ru).t("convert"),
             "Обрезать и сохранить"
+        );
+        assert_eq!(I18n::load(Language::ZhCn).t("convert"), "裁剪并保存");
+        assert_eq!(I18n::load(Language::Es).t("convert"), "Recortar y guardar");
+        assert_eq!(
+            I18n::load(Language::Fr).t("convert"),
+            "Rogner et enregistrer"
+        );
+        assert_eq!(
+            I18n::load(Language::De).t("convert"),
+            "Zuschneiden und speichern"
         );
     }
 

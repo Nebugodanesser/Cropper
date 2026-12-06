@@ -1,3 +1,11 @@
+cropper (1.1.0-1) unstable; urgency=medium
+
+  * Add Simplified Chinese, Spanish, French and German interfaces.
+  * Follow the system language for all supported languages.
+  * Fix the application freezing when changing language in Settings.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Sun, 06 Dec 2026 12:30:00 +0300
+
 cropper (1.0.0-1) unstable; urgency=medium
 
   * Initial release.

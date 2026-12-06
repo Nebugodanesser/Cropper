@@ -1,6 +1,6 @@
 [package]
 name = "cropper"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Minimal video trimmer and converter powered by FFmpeg"
@@ -15,7 +15,7 @@ changelog = "debian/changelog"
 section = "video"
 priority = "optional"
 depends = "$auto, ffmpeg, libgtk-4-media-gstreamer, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-bad, gstreamer1.0-libav, gstreamer1.0-gl, gstreamer1.0-pulseaudio, xdg-utils"
-extended-description = "A small, friendly video trimmer and converter for GNOME with light and dark themes, English and Russian interfaces, and FFmpeg under the hood."
+extended-description = "A small, friendly video trimmer and converter for GNOME with light and dark themes, English, Russian, Simplified Chinese, Spanish, French and German interfaces, and FFmpeg under the hood."
 assets = [
   ["target/release/cropper", "usr/bin/", "755"],
   ["data/io.github.cropper.Cropper.desktop", "usr/share/applications/", "644"],
@@ -23,6 +23,10 @@ assets = [
   ["assets/icons/scalable/apps/io.github.cropper.Cropper.svg", "usr/share/icons/hicolor/scalable/apps/", "644"],
   ["locales/en.toml", "usr/share/cropper/locales/", "644"],
   ["locales/ru.toml", "usr/share/cropper/locales/", "644"],
+  ["locales/zh_CN.toml", "usr/share/cropper/locales/", "644"],
+  ["locales/es.toml", "usr/share/cropper/locales/", "644"],
+  ["locales/fr.toml", "usr/share/cropper/locales/", "644"],
+  ["locales/de.toml", "usr/share/cropper/locales/", "644"],
 ]
 
 [build-dependencies]

@@ -645,12 +645,17 @@ impl MainWindow {
 
         let this = weak.clone();
         self.language_row.connect_selected_notify(move |row| {
-            if let Some(this) = this.upgrade() {
-                if this.updating.get() {
-                    return;
-                }
-                this.change_language(I18n::language_from_index(row.selected()));
+            let Some(this) = this.upgrade() else {
+                return;
+            };
+            if this.updating.get() {
+                return;
             }
+            let language = I18n::language_from_index(row.selected());
+            // Retranslating rebuilds this combo row's model. Doing that while the
+            // row is still emitting `selected` re-enters its internal list view
+            // and deadlocks, so wait until the signal has been handled.
+            gtk::glib::idle_add_local_once(move || this.change_language(language));
         });
     }
 
@@ -823,6 +828,10 @@ impl MainWindow {
             i18n.t("language_system"),
             i18n.t("language_english"),
             i18n.t("language_russian"),
+            i18n.t("language_chinese"),
+            i18n.t("language_spanish"),
+            i18n.t("language_french"),
+            i18n.t("language_german"),
         ];
 
         apply_combo(

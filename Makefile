@@ -45,6 +45,10 @@ install:
 	install -Dm644 assets/icons/scalable/apps/$(APP_ID).svg $(DESTDIR)$(ICONDIR)/$(APP_ID).svg
 	install -Dm644 locales/en.toml $(DESTDIR)$(LOCALEDIR)/en.toml
 	install -Dm644 locales/ru.toml $(DESTDIR)$(LOCALEDIR)/ru.toml
+	install -Dm644 locales/zh_CN.toml $(DESTDIR)$(LOCALEDIR)/zh_CN.toml
+	install -Dm644 locales/es.toml $(DESTDIR)$(LOCALEDIR)/es.toml
+	install -Dm644 locales/fr.toml $(DESTDIR)$(LOCALEDIR)/fr.toml
+	install -Dm644 locales/de.toml $(DESTDIR)$(LOCALEDIR)/de.toml
 	-gtk-update-icon-cache -qtf $(DESTDIR)$(DATADIR)/icons/hicolor 2>/dev/null || true
 	-update-desktop-database $(DESTDIR)$(APPDIR) 2>/dev/null || true
 	-appstreamcli refresh-cache --force 2>/dev/null || true

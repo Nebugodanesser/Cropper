@@ -31,7 +31,7 @@ Cut the part you need, pick a format, and save. Powered by FFmpeg with a clean G
 - **Progress and cancel** — long conversions show live progress and can be stopped safely.
 - **Sensible defaults** — results go to your XDG **Videos** folder as `<name>-cropped.<ext>`, with numbered names when a file already exists.
 - **Light and dark themes** — follow the system or force either theme.
-- **English and Russian** — follows the system language automatically and falls back to English.
+- **Six languages** — English, Russian, Simplified Chinese, Spanish, French, and German. Cropper follows the system language and falls back to English.
 - **Remembers your choices** — theme, language, format, quality, resolution, and output folder are persisted.
 
 ## Requirements
@@ -204,18 +204,18 @@ Example:
 
 ```toml
 appearance = "system"   # system | light | dark
-language = "system"     # system | en | ru
+language = "system"     # system | en | ru | zh_CN | es | fr | de
 format = "mp4"          # mp4 | webm | mkv | copy | gif | mp3
 quality = "standard"    # high | standard | small
 resolution = "original" # original | uhd2160 | qhd1440 | fhd1080 | hd720 | sd480
 # output_folder = "/home/user/Videos/Exports"
 ```
 
-Language detection checks `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, and `LANG`. Russian is used when one of them starts with `ru`; English is used otherwise.
+Language detection checks `LANGUAGE`, `LC_ALL`, `LC_MESSAGES`, and `LANG`. Cropper recognizes English (`en`), Russian (`ru`), Simplified Chinese (`zh`), Spanish (`es`), French (`fr`), and German (`de`); anything else falls back to English.
 
 ### Custom translations
 
-The built-in strings live in `locales/en.toml` and `locales/ru.toml`. At runtime, Cropper also looks for overrides in:
+The built-in strings live in `locales/en.toml`, `locales/ru.toml`, `locales/zh_CN.toml`, `locales/es.toml`, `locales/fr.toml`, and `locales/de.toml`. At runtime, Cropper also looks for overrides in:
 
 ```
 /usr/share/cropper/locales/<lang>.toml
@@ -252,7 +252,7 @@ Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_1.0.0-1_amd64.deb
+sudo apt install ./cropper_1.1.0-1_amd64.deb
 ```
 
 ## Publishing
@@ -281,7 +281,7 @@ cargo test
 cargo build --release
 ```
 
-Please keep the interface minimal, test both themes, and make sure English and Russian translation keys stay in sync.
+Please keep the interface minimal, test both themes, and make sure all bundled translation keys stay in sync.
 
 ## License
 
