@@ -20,17 +20,21 @@ use serde_json::Value;
 pub enum OutputFormat {
     #[default]
     Mp4,
+    Mp4Hevc,
     Webm,
     Mkv,
+    MkvHevc,
     Copy,
     Gif,
     Mp3,
 }
 
-pub const OUTPUT_FORMATS: [OutputFormat; 6] = [
+pub const OUTPUT_FORMATS: [OutputFormat; 8] = [
     OutputFormat::Mp4,
+    OutputFormat::Mp4Hevc,
     OutputFormat::Webm,
     OutputFormat::Mkv,
+    OutputFormat::MkvHevc,
     OutputFormat::Copy,
     OutputFormat::Gif,
     OutputFormat::Mp3,
@@ -40,11 +44,13 @@ impl OutputFormat {
     pub fn index(self) -> u32 {
         match self {
             OutputFormat::Mp4 => 0,
-            OutputFormat::Webm => 1,
-            OutputFormat::Mkv => 2,
-            OutputFormat::Copy => 3,
-            OutputFormat::Gif => 4,
-            OutputFormat::Mp3 => 5,
+            OutputFormat::Mp4Hevc => 1,
+            OutputFormat::Webm => 2,
+            OutputFormat::Mkv => 3,
+            OutputFormat::MkvHevc => 4,
+            OutputFormat::Copy => 5,
+            OutputFormat::Gif => 6,
+            OutputFormat::Mp3 => 7,
         }
     }
 
@@ -57,9 +63,9 @@ impl OutputFormat {
 
     pub fn extension(self, input: &Path) -> String {
         match self {
-            OutputFormat::Mp4 => "mp4".to_string(),
+            OutputFormat::Mp4 | OutputFormat::Mp4Hevc => "mp4".to_string(),
             OutputFormat::Webm => "webm".to_string(),
-            OutputFormat::Mkv => "mkv".to_string(),
+            OutputFormat::Mkv | OutputFormat::MkvHevc => "mkv".to_string(),
             OutputFormat::Gif => "gif".to_string(),
             OutputFormat::Mp3 => "mp3".to_string(),
             OutputFormat::Copy => input
@@ -87,7 +93,11 @@ impl OutputFormat {
     pub fn uses_resolution(self) -> bool {
         matches!(
             self,
-            OutputFormat::Mp4 | OutputFormat::Webm | OutputFormat::Mkv
+            OutputFormat::Mp4
+                | OutputFormat::Mp4Hevc
+                | OutputFormat::Webm
+                | OutputFormat::Mkv
+                | OutputFormat::MkvHevc
         )
     }
 }
@@ -129,6 +139,16 @@ impl Quality {
             Quality::High => 30,
             Quality::Standard => 34,
             Quality::Small => 38,
+        }
+    }
+
+    /// x265's CRF scale is slightly coarser than x264's, so the same visual
+    /// quality sits a few steps higher.
+    pub fn hevc_crf(self) -> u32 {
+        match self {
+            Quality::High => 22,
+            Quality::Standard => 27,
+            Quality::Small => 32,
         }
     }
 
@@ -495,24 +515,58 @@ impl TranscodeJob {
             OutputFormat::Copy => {
                 args.extend(["-map", "0", "-c", "copy"].map(str::to_string));
             }
-            OutputFormat::Mp4 | OutputFormat::Mkv => {
+            OutputFormat::Mp4
+            | OutputFormat::Mp4Hevc
+            | OutputFormat::Mkv
+            | OutputFormat::MkvHevc => {
                 args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(str::to_string));
-                args.extend(
-                    [
-                        "-c:v",
-                        "libx264",
-                        "-preset",
-                        "medium",
-                        "-crf",
-                        &self.quality.crf().to_string(),
-                        "-pix_fmt",
-                        "yuv420p",
-                        "-profile:v",
-                        "high",
-                    ]
-                    .map(str::to_string),
-                );
-                if self.format == OutputFormat::Mp4 {
+                match self.format {
+                    OutputFormat::Mp4 | OutputFormat::Mkv => {
+                        args.extend(
+                            [
+                                "-c:v",
+                                "libx264",
+                                "-preset",
+                                "medium",
+                                "-crf",
+                                &self.quality.crf().to_string(),
+                                "-pix_fmt",
+                                "yuv420p",
+                                "-profile:v",
+                                "high",
+                            ]
+                            .map(str::to_string),
+                        );
+                    }
+                    OutputFormat::Mp4Hevc | OutputFormat::MkvHevc => {
+                        args.extend(
+                            [
+                                "-c:v",
+                                "libx265",
+                                "-preset",
+                                "medium",
+                                "-crf",
+                                &self.quality.hevc_crf().to_string(),
+                                "-pix_fmt",
+                                "yuv420p",
+                                // x265 logs to stderr at info level and would
+                                // push real errors out of the captured tail.
+                                "-x265-params",
+                                "log-level=error",
+                            ]
+                            .map(str::to_string),
+                        );
+                        if self.format == OutputFormat::Mp4Hevc {
+                            // `hvc1` keeps QuickTime and Apple devices happy.
+                            args.extend(["-tag:v", "hvc1"].map(str::to_string));
+                        }
+                    }
+                    OutputFormat::Webm
+                    | OutputFormat::Copy
+                    | OutputFormat::Gif
+                    | OutputFormat::Mp3 => unreachable!("handled by the surrounding match"),
+                }
+                if matches!(self.format, OutputFormat::Mp4 | OutputFormat::Mp4Hevc) {
                     args.extend(["-movflags", "+faststart"].map(str::to_string));
                 }
                 args.extend(["-c:a", "aac"].map(str::to_string));
@@ -800,6 +854,38 @@ mod tests {
     }
 
     #[test]
+    fn mp4_hevc_uses_libx265_and_hvc1_tag() {
+        let args = job(OutputFormat::Mp4Hevc).build_args();
+        assert!(args.contains(&"libx265".to_string()));
+        assert!(!args.contains(&"libx264".to_string()));
+        assert!(args.windows(2).any(|pair| pair == ["-tag:v", "hvc1"]));
+        assert!(args.contains(&"+faststart".to_string()));
+        assert!(args.contains(&"aac".to_string()));
+    }
+
+    #[test]
+    fn mkv_hevc_uses_libx265_without_mp4_tag() {
+        let args = job(OutputFormat::MkvHevc).build_args();
+        assert!(args.contains(&"libx265".to_string()));
+        assert!(!args.contains(&"hvc1".to_string()));
+        assert!(!args.contains(&"+faststart".to_string()));
+    }
+
+    #[test]
+    fn hevc_quality_uses_its_own_crf_scale() {
+        assert_eq!(Quality::High.hevc_crf(), 22);
+        assert_eq!(Quality::Standard.hevc_crf(), 27);
+        assert_eq!(Quality::Small.hevc_crf(), 32);
+    }
+
+    #[test]
+    fn format_indices_roundtrip() {
+        for format in OUTPUT_FORMATS {
+            assert_eq!(OutputFormat::from_index(format.index()), format);
+        }
+    }
+
+    #[test]
     fn copy_job_does_not_reencode() {
         let args = job(OutputFormat::Copy).build_args();
         assert!(args.windows(2).any(|pair| pair == ["-c", "copy"]));
@@ -841,6 +927,8 @@ mod tests {
     fn extension_follows_format() {
         let input = Path::new("/tmp/clip.MOV");
         assert_eq!(OutputFormat::Mp4.extension(input), "mp4");
+        assert_eq!(OutputFormat::Mp4Hevc.extension(input), "mp4");
+        assert_eq!(OutputFormat::MkvHevc.extension(input), "mkv");
         assert_eq!(OutputFormat::Copy.extension(input), "mov");
         assert_eq!(OutputFormat::Mp3.extension(input), "mp3");
     }

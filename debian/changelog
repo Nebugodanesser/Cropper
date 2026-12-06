@@ -1,3 +1,10 @@
+cropper (1.2.0-1) unstable; urgency=medium
+
+  * Add H.265/HEVC output presets for MP4 and MKV using libx265.
+  * Use a separate x265 CRF scale and silence x265's info logging.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Sun, 06 Dec 2026 13:00:00 +0300
+
 cropper (1.1.0-1) unstable; urgency=medium
 
   * Add Simplified Chinese, Spanish, French and German interfaces.

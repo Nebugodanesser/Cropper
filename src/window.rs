@@ -800,8 +800,10 @@ impl MainWindow {
 
         let format_labels = [
             i18n.t("format_mp4"),
+            i18n.t("format_mp4_hevc"),
             i18n.t("format_webm"),
             i18n.t("format_mkv"),
+            i18n.t("format_mkv_hevc"),
             i18n.t("format_copy"),
             i18n.t("format_gif"),
             i18n.t("format_mp3"),
@@ -886,8 +888,10 @@ impl MainWindow {
         let format = self.settings.borrow().format;
         let key = match format {
             OutputFormat::Mp4 => "format_mp4_hint",
+            OutputFormat::Mp4Hevc => "format_mp4_hevc_hint",
             OutputFormat::Webm => "format_webm_hint",
             OutputFormat::Mkv => "format_mkv_hint",
+            OutputFormat::MkvHevc => "format_mkv_hevc_hint",
             OutputFormat::Copy => "format_copy_hint",
             OutputFormat::Gif => "format_gif_hint",
             OutputFormat::Mp3 => "format_mp3_hint",

@@ -25,7 +25,7 @@ Cut the part you need, pick a format, and save. Powered by FFmpeg with a clean G
 
 - **Simple trimming** — set a start and end time, or place the playhead and click the marker buttons.
 - **Built-in preview** — play, pause, and seek without leaving the app.
-- **Useful presets** — MP4, WebM, MKV, GIF, MP3, or a fast stream-copy cut with no re-encoding.
+- **Useful presets** — MP4 and MKV with H.264 or H.265, WebM, GIF, MP3, or a fast stream-copy cut with no re-encoding.
 - **Quality and resolution controls** — High, Standard, and Small quality presets, plus 4K to 480p output sizes.
 - **Drag and drop** — drop a video onto the window, use the file chooser, or pass a path on the command line.
 - **Progress and cancel** — long conversions show live progress and can be stopped safely.
@@ -170,19 +170,23 @@ regenerate it.
 | Format | Video | Audio | Notes |
 | --- | --- | --- | --- |
 | **MP4** | H.264 | AAC | Plays almost everywhere; optimized with `+faststart`. |
+| **MP4 (H.265)** | H.265 | AAC | Better compression, smaller files, slower to encode; tagged `hvc1` for Apple devices. |
 | **WebM** | VP9 | Opus | Smaller files, but slower to encode. |
 | **MKV** | H.264 | AAC | Matroska container. |
+| **MKV (H.265)** | H.265 | AAC | Matroska container with HEVC video. |
 | **Copy** | Original | Original | No re-encoding. Fastest option and no quality loss, but cuts land on the nearest keyframe. |
 | **GIF** | GIF | — | Silent, palette-optimized animation for short clips. |
 | **MP3** | — | MP3 | Audio only. |
 
-Quality presets control the H.264/VP9 CRF, audio bitrate, and GIF size/frame rate:
+H.265 encoding uses `libx265`; it needs an FFmpeg build with `--enable-libx265`
+(standard in Ubuntu and Debian). Quality presets control the
+H.264/VP9/H.265 CRF, audio bitrate, and GIF size/frame rate:
 
-| Quality | H.264 CRF | VP9 CRF | Audio | GIF |
-| --- | --- | --- | --- | --- |
-| High | 18 | 30 | 192 kbps | 720 px / 15 fps |
-| Standard | 23 | 34 | 128 kbps | 480 px / 12 fps |
-| Small | 28 | 38 | 96 kbps | 360 px / 10 fps |
+| Quality | H.264 CRF | H.265 CRF | VP9 CRF | Audio | GIF |
+| --- | --- | --- | --- | --- | --- |
+| High | 18 | 22 | 30 | 192 kbps | 720 px / 15 fps |
+| Standard | 23 | 27 | 34 | 128 kbps | 480 px / 12 fps |
+| Small | 28 | 32 | 38 | 96 kbps | 360 px / 10 fps |
 
 Resolution can be left at **Original**, or limited to 2160p, 1440p, 1080p, 720p, or 480p. Cropper only scales down; the aspect ratio is preserved.
 
@@ -252,7 +256,7 @@ Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_1.1.0-1_amd64.deb
+sudo apt install ./cropper_1.2.0-1_amd64.deb
 ```
 
 ## Publishing
