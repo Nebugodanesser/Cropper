@@ -41,24 +41,51 @@ pub const OUTPUT_FORMATS: [OutputFormat; 8] = [
 ];
 
 impl OutputFormat {
-    pub fn index(self) -> u32 {
+    /// Formats that can be offered with the installed encoder set.
+    pub fn available(hevc: bool) -> Vec<Self> {
+        OUTPUT_FORMATS
+            .into_iter()
+            .filter(|format| hevc || !format.is_hevc())
+            .collect()
+    }
+
+    pub fn is_hevc(self) -> bool {
+        matches!(self, OutputFormat::Mp4Hevc | OutputFormat::MkvHevc)
+    }
+
+    /// The H.264 preset with the same container, used when libx265 is missing.
+    pub fn without_hevc(self) -> Self {
         match self {
-            OutputFormat::Mp4 => 0,
-            OutputFormat::Mp4Hevc => 1,
-            OutputFormat::Webm => 2,
-            OutputFormat::Mkv => 3,
-            OutputFormat::MkvHevc => 4,
-            OutputFormat::Copy => 5,
-            OutputFormat::Gif => 6,
-            OutputFormat::Mp3 => 7,
+            OutputFormat::Mp4Hevc => OutputFormat::Mp4,
+            OutputFormat::MkvHevc => OutputFormat::Mkv,
+            other => other,
         }
     }
 
-    pub fn from_index(index: u32) -> Self {
-        OUTPUT_FORMATS
-            .get(index as usize)
-            .copied()
-            .unwrap_or_default()
+    pub fn label_key(self) -> &'static str {
+        match self {
+            OutputFormat::Mp4 => "format_mp4",
+            OutputFormat::Mp4Hevc => "format_mp4_hevc",
+            OutputFormat::Webm => "format_webm",
+            OutputFormat::Mkv => "format_mkv",
+            OutputFormat::MkvHevc => "format_mkv_hevc",
+            OutputFormat::Copy => "format_copy",
+            OutputFormat::Gif => "format_gif",
+            OutputFormat::Mp3 => "format_mp3",
+        }
+    }
+
+    pub fn hint_key(self) -> &'static str {
+        match self {
+            OutputFormat::Mp4 => "format_mp4_hint",
+            OutputFormat::Mp4Hevc => "format_mp4_hevc_hint",
+            OutputFormat::Webm => "format_webm_hint",
+            OutputFormat::Mkv => "format_mkv_hint",
+            OutputFormat::MkvHevc => "format_mkv_hevc_hint",
+            OutputFormat::Copy => "format_copy_hint",
+            OutputFormat::Gif => "format_gif_hint",
+            OutputFormat::Mp3 => "format_mp3_hint",
+        }
     }
 
     pub fn extension(self, input: &Path) -> String {
@@ -265,6 +292,25 @@ impl MediaInfo {
 
 pub fn ffmpeg_available() -> bool {
     tool_available("ffmpeg")
+}
+
+/// Whether the installed FFmpeg build includes the libx265 encoder.
+pub fn hevc_available() -> bool {
+    Command::new(program("ffmpeg"))
+        .args(["-hide_banner", "-encoders"])
+        .stdin(Stdio::null())
+        .output()
+        .map(|output| {
+            output.status.success()
+                && lists_encoder(&String::from_utf8_lossy(&output.stdout), "libx265")
+        })
+        .unwrap_or(false)
+}
+
+fn lists_encoder(encoders: &str, name: &str) -> bool {
+    encoders
+        .lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(name))
 }
 
 fn tool_available(name: &str) -> bool {
@@ -879,10 +925,26 @@ mod tests {
     }
 
     #[test]
-    fn format_indices_roundtrip() {
-        for format in OUTPUT_FORMATS {
-            assert_eq!(OutputFormat::from_index(format.index()), format);
-        }
+    fn hevc_formats_are_hidden_without_libx265() {
+        let all = OutputFormat::available(true);
+        assert_eq!(all.len(), OUTPUT_FORMATS.len());
+        assert!(all.contains(&OutputFormat::Mp4Hevc));
+
+        let without_hevc = OutputFormat::available(false);
+        assert_eq!(without_hevc.len(), OUTPUT_FORMATS.len() - 2);
+        assert!(!without_hevc.iter().any(|format| format.is_hevc()));
+        assert!(without_hevc.contains(&OutputFormat::Mp4));
+        assert!(without_hevc.contains(&OutputFormat::Mkv));
+        assert_eq!(OutputFormat::MkvHevc.without_hevc(), OutputFormat::Mkv);
+    }
+
+    #[test]
+    fn encoder_list_detection() {
+        let list = "Encoders:\n V..... libx264   H.264\n V..... libx265   H.265 / HEVC\n";
+        assert!(lists_encoder(list, "libx265"));
+        assert!(lists_encoder(list, "libx264"));
+        assert!(!lists_encoder(list, "libsvtav1"));
+        assert!(!lists_encoder(" V..... libx265foo something", "libx265"));
     }
 
     #[test]

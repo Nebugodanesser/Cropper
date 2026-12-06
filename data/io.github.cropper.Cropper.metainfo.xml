@@ -65,6 +65,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.1" date="2026-12-06" type="stable">
+      <description>
+        <p>Hide the H.265 presets when FFmpeg lacks libx265, and use standard libadwaita menu items.</p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-06" type="stable">
       <description>
         <p>Adds H.265/HEVC output presets for MP4 and MKV, encoded with libx265.</p>

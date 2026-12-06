@@ -39,12 +39,6 @@ pub struct MainWindow {
     toast_overlay: adw::ToastOverlay,
     header_title: adw::WindowTitle,
     menu_button: gtk::MenuButton,
-    menu_settings: gtk::Button,
-    menu_settings_label: gtk::Label,
-    menu_about: gtk::Button,
-    menu_about_label: gtk::Label,
-    menu_quit: gtk::Button,
-    menu_quit_label: gtk::Label,
 
     file_group: adw::PreferencesGroup,
     empty_box: gtk::Box,
@@ -91,12 +85,17 @@ pub struct MainWindow {
     busy: Cell<bool>,
     updating: Cell<bool>,
     close_pending: Cell<bool>,
+    hevc_available: bool,
     self_weak: RefCell<Weak<MainWindow>>,
 }
 
 impl MainWindow {
     fn new(app: &adw::Application) -> Rc<Self> {
-        let settings = Settings::load();
+        let mut settings = Settings::load();
+        let hevc_available = ffmpeg::hevc_available();
+        if !hevc_available {
+            settings.format = settings.format.without_hevc();
+        }
         let i18n = I18n::load(settings.language);
 
         let window = adw::ApplicationWindow::builder()
@@ -114,24 +113,6 @@ impl MainWindow {
         let menu_button = gtk::MenuButton::new();
         menu_button.set_icon_name("open-menu-symbolic");
         header.pack_end(&menu_button);
-
-        let menu_box = gtk::Box::new(gtk::Orientation::Vertical, 2);
-        menu_box.set_margin_top(6);
-        menu_box.set_margin_bottom(6);
-        menu_box.set_margin_start(6);
-        menu_box.set_margin_end(6);
-        menu_box.set_width_request(210);
-        let (menu_settings, menu_settings_label) =
-            menu_item(&i18n.t("settings"), "emblem-system-symbolic");
-        let (menu_about, menu_about_label) = menu_item(&i18n.t("about"), "help-about-symbolic");
-        let (menu_quit, menu_quit_label) = menu_item(&i18n.t("quit"), "application-exit-symbolic");
-        menu_box.append(&menu_settings);
-        menu_box.append(&menu_about);
-        menu_box.append(&gtk::Separator::new(gtk::Orientation::Horizontal));
-        menu_box.append(&menu_quit);
-        let menu_popover = gtk::Popover::new();
-        menu_popover.set_child(Some(&menu_box));
-        menu_button.set_popover(Some(&menu_popover));
 
         let toolbar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         toolbar.append(&header);
@@ -348,12 +329,6 @@ impl MainWindow {
             toast_overlay,
             header_title,
             menu_button,
-            menu_settings,
-            menu_settings_label,
-            menu_about,
-            menu_about_label,
-            menu_quit,
-            menu_quit_label,
             file_group,
             empty_box,
             empty_label,
@@ -394,6 +369,7 @@ impl MainWindow {
             busy: Cell::new(false),
             updating: Cell::new(false),
             close_pending: Cell::new(false),
+            hevc_available,
             self_weak: RefCell::new(Weak::new()),
         });
         *this.self_weak.borrow_mut() = Rc::downgrade(&this);
@@ -428,6 +404,15 @@ impl MainWindow {
         });
         this.window.add_action(&settings_action);
         app.set_accels_for_action("win.settings", &["<Control>comma"]);
+
+        let about_action = gio::SimpleAction::new("about", None);
+        let weak = this.weak();
+        about_action.connect_activate(move |_, _| {
+            if let Some(this) = weak.upgrade() {
+                this.show_about();
+            }
+        });
+        this.window.add_action(&about_action);
 
         let convert_action = gio::SimpleAction::new("convert", None);
         let weak = this.weak();
@@ -496,27 +481,6 @@ impl MainWindow {
         self.file_open_button.connect_clicked(move |_| {
             if let Some(this) = this.upgrade() {
                 this.choose_video();
-            }
-        });
-
-        let this = weak.clone();
-        self.menu_settings.connect_clicked(move |_| {
-            if let Some(this) = this.upgrade() {
-                this.settings_window.present();
-            }
-        });
-
-        let this = weak.clone();
-        self.menu_about.connect_clicked(move |_| {
-            if let Some(this) = this.upgrade() {
-                this.show_about();
-            }
-        });
-
-        let this = weak.clone();
-        self.menu_quit.connect_clicked(move |_| {
-            if let Some(this) = this.upgrade() {
-                this.window.close();
             }
         });
 
@@ -593,7 +557,10 @@ impl MainWindow {
                 if this.updating.get() {
                     return;
                 }
-                let format = OutputFormat::from_index(row.selected());
+                let format = OutputFormat::available(this.hevc_available)
+                    .get(row.selected() as usize)
+                    .copied()
+                    .unwrap_or_default();
                 this.settings.borrow_mut().format = format;
                 this.save_settings();
                 this.update_format_hint();
@@ -736,6 +703,19 @@ impl MainWindow {
         }
     }
 
+    fn rebuild_menu(&self) {
+        let i18n = self.i18n.borrow();
+        let main = gio::Menu::new();
+        main.append(Some(&i18n.t("settings")), Some("win.settings"));
+        main.append(Some(&i18n.t("about")), Some("win.about"));
+        let quit = gio::Menu::new();
+        quit.append(Some(&i18n.t("quit")), Some("win.quit"));
+        let menu = gio::Menu::new();
+        menu.append_section(None, &main);
+        menu.append_section(None, &quit);
+        self.menu_button.set_menu_model(Some(&menu));
+    }
+
     fn change_language(&self, language: Language) {
         self.settings.borrow_mut().language = language;
         self.save_settings();
@@ -751,9 +731,7 @@ impl MainWindow {
         self.header_title.set_title(&i18n.t("app_name"));
         self.header_title.set_subtitle(&i18n.t("app_subtitle"));
         self.menu_button.set_tooltip_text(Some(&i18n.t("menu")));
-        self.menu_settings_label.set_text(&i18n.t("settings"));
-        self.menu_about_label.set_text(&i18n.t("about"));
-        self.menu_quit_label.set_text(&i18n.t("quit"));
+        self.rebuild_menu();
 
         self.file_group
             .set_title(&gtk::glib::markup_escape_text(&i18n.t("group_video")));
@@ -798,16 +776,11 @@ impl MainWindow {
         self.progress_title.set_text(&i18n.t("converting"));
         self.cancel_button.set_label(&i18n.t("cancel"));
 
-        let format_labels = [
-            i18n.t("format_mp4"),
-            i18n.t("format_mp4_hevc"),
-            i18n.t("format_webm"),
-            i18n.t("format_mkv"),
-            i18n.t("format_mkv_hevc"),
-            i18n.t("format_copy"),
-            i18n.t("format_gif"),
-            i18n.t("format_mp3"),
-        ];
+        let formats = OutputFormat::available(self.hevc_available);
+        let format_labels: Vec<String> = formats
+            .iter()
+            .map(|format| i18n.t(format.label_key()))
+            .collect();
         let quality_labels = [
             i18n.t("quality_high"),
             i18n.t("quality_standard"),
@@ -836,10 +809,14 @@ impl MainWindow {
             i18n.t("language_german"),
         ];
 
+        let selected_format = formats
+            .iter()
+            .position(|format| *format == self.settings.borrow().format)
+            .unwrap_or(0) as u32;
         apply_combo(
             &self.format_row,
             &format_labels.iter().map(String::as_str).collect::<Vec<_>>(),
-            self.settings.borrow().format.index(),
+            selected_format,
         );
         apply_combo(
             &self.quality_row,
@@ -886,17 +863,8 @@ impl MainWindow {
 
     fn update_format_hint(&self) {
         let format = self.settings.borrow().format;
-        let key = match format {
-            OutputFormat::Mp4 => "format_mp4_hint",
-            OutputFormat::Mp4Hevc => "format_mp4_hevc_hint",
-            OutputFormat::Webm => "format_webm_hint",
-            OutputFormat::Mkv => "format_mkv_hint",
-            OutputFormat::MkvHevc => "format_mkv_hevc_hint",
-            OutputFormat::Copy => "format_copy_hint",
-            OutputFormat::Gif => "format_gif_hint",
-            OutputFormat::Mp3 => "format_mp3_hint",
-        };
-        self.format_row.set_subtitle(&self.i18n.borrow().t(key));
+        self.format_row
+            .set_subtitle(&self.i18n.borrow().t(format.hint_key()));
     }
 
     fn update_output_sensitivity(&self) {
@@ -1382,20 +1350,6 @@ fn time_entry() -> gtk::Entry {
     gtk::prelude::EntryExt::set_alignment(&entry, 0.5);
     entry.set_placeholder_text(Some("00:00:00.000"));
     entry
-}
-
-fn menu_item(label: &str, icon: &str) -> (gtk::Button, gtk::Label) {
-    let row = gtk::Box::new(gtk::Orientation::Horizontal, 10);
-    let image = gtk::Image::from_icon_name(icon);
-    let text = gtk::Label::new(Some(label));
-    text.set_xalign(0.0);
-    text.set_hexpand(true);
-    row.append(&image);
-    row.append(&text);
-    let button = gtk::Button::new();
-    button.set_child(Some(&row));
-    button.add_css_class("flat");
-    (button, text)
 }
 
 fn apply_combo(row: &adw::ComboRow, labels: &[&str], selected: u32) {

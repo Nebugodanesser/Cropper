@@ -1,3 +1,11 @@
+cropper (1.2.1-1) unstable; urgency=medium
+
+  * Hide the H.265 presets when FFmpeg has no libx265 encoder.
+  * Fall back to H.264 when a saved H.265 preset is unavailable.
+  * Use standard libadwaita menu items, matching RecordScreen.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Sun, 06 Dec 2026 13:10:00 +0300
+
 cropper (1.2.0-1) unstable; urgency=medium
 
   * Add H.265/HEVC output presets for MP4 and MKV using libx265.

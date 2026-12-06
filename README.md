@@ -179,8 +179,9 @@ regenerate it.
 | **MP3** | — | MP3 | Audio only. |
 
 H.265 encoding uses `libx265`; it needs an FFmpeg build with `--enable-libx265`
-(standard in Ubuntu and Debian). Quality presets control the
-H.264/VP9/H.265 CRF, audio bitrate, and GIF size/frame rate:
+(standard in Ubuntu and Debian). When the encoder is unavailable, Cropper hides
+the H.265 presets and falls back to the matching H.264 container. Quality presets
+control the H.264/VP9/H.265 CRF, audio bitrate, and GIF size/frame rate:
 
 | Quality | H.264 CRF | H.265 CRF | VP9 CRF | Audio | GIF |
 | --- | --- | --- | --- | --- | --- |
@@ -256,7 +257,7 @@ Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_1.2.0-1_amd64.deb
+sudo apt install ./cropper_1.2.1-1_amd64.deb
 ```
 
 ## Publishing
