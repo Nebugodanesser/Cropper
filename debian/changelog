@@ -1,3 +1,17 @@
+cropper (1.2.2-1) unstable; urgency=medium
+
+  * Prepare the preview on load so the first frame, duration and seeking
+    work without pressing Play first.
+  * Debounce slider seeks, queue them until the stream is ready, and keep
+    the slider on the requested position while a seek is in flight.
+  * Quit the application when the window is closed instead of leaving a
+    hidden instance behind that blocks the next launch.
+  * Hide the empty file-row card while no video is selected, removing the
+    grey strip that appeared below the Video title.
+  * Document support for Debian 12/13 and Ubuntu 22.04/24.04/26.04.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Sun, 06 Dec 2026 14:45:00 +0300
+
 cropper (1.2.1-1) unstable; urgency=medium
 
   * Hide the H.265 presets when FFmpeg has no libx265 encoder.

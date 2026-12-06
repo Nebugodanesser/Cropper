@@ -36,6 +36,9 @@ Cut the part you need, pick a format, and save. Powered by FFmpeg with a clean G
 
 ## Requirements
 
+Cropper is supported on Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04, and
+Ubuntu 26.04.
+
 ### Runtime
 
 | Dependency | Why it is needed |
@@ -69,7 +72,9 @@ sudo apt install -y \
   libgtk-4-media-gstreamer
 ```
 
-> Ubuntu 22.04 ships GTK 4.6 and libadwaita 1.1, which is the minimum supported by this project.
+> Ubuntu 22.04 ships GTK 4.6 and libadwaita 1.1, which is the minimum supported
+> by this project. The same instructions apply to Debian 12/13 and Ubuntu
+> 22.04/24.04/26.04.
 
 ### Fedora
 
@@ -257,7 +262,7 @@ Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_1.2.1-1_amd64.deb
+sudo apt install ./cropper_1.2.2-1_amd64.deb
 ```
 
 ## Publishing

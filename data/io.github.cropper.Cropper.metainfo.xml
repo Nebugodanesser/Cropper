@@ -65,6 +65,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.2" date="2026-12-06" type="stable">
+      <description>
+        <p>Show the first frame and duration immediately, make the preview slider seek reliably, close the application cleanly when the window is closed, and remove the grey strip above the empty drop zone.</p>
+      </description>
+    </release>
     <release version="1.2.1" date="2026-12-06" type="stable">
       <description>
         <p>Hide the H.265 presets when FFmpeg lacks libx265, and use standard libadwaita menu items.</p>

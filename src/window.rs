@@ -178,6 +178,12 @@ impl MainWindow {
         file_open_button.set_valign(gtk::Align::Center);
         file_row.add_suffix(&file_open_button);
         file_group.add(&file_row);
+        // AdwPreferencesGroup wraps row children in a zero-height GtkListBox
+        // while the row is hidden. That empty boxed list still paints its card
+        // shadow, which shows up as a grey strip under the group title.
+        if let Some(list) = file_row.parent() {
+            list.set_visible(false);
+        }
         left_column.append(&file_group);
 
         // ----- trim --------------------------------------------------------
@@ -654,17 +660,26 @@ impl MainWindow {
 
     fn wire_window(&self) {
         let weak = self.weak();
-        self.window.connect_close_request(move |_| {
+        self.window.connect_close_request(move |window| {
             let Some(this) = weak.upgrade() else {
                 return gtk::glib::Propagation::Proceed;
             };
             if this.busy.get() {
                 this.close_pending.set(true);
                 this.cancel_job();
-                gtk::glib::Propagation::Stop
-            } else {
-                gtk::glib::Propagation::Proceed
+                return gtk::glib::Propagation::Stop;
             }
+            // This is a single-window app: closing the window must end the
+            // process instead of merely hiding it and leaving a stale
+            // MAIN_WINDOW entry behind for the next launch.
+            this.preview.pause();
+            forget_main_window(&this);
+            if let Some(app) = window.application() {
+                // Quit after GTK has finished closing the window; quitting
+                // from inside close-request tears down surfaces mid-destroy.
+                glib::idle_add_local_once(move || app.quit());
+            }
+            gtk::glib::Propagation::Proceed
         });
     }
 
@@ -946,6 +961,9 @@ impl MainWindow {
         });
         self.empty_box.set_visible(false);
         self.preview.widget().set_visible(true);
+        if let Some(list) = self.file_row.parent() {
+            list.set_visible(true);
+        }
         self.file_row.set_visible(true);
         self.trim_group.set_sensitive(true);
         self.preview.load(&path);
@@ -1404,6 +1422,18 @@ fn reveal_in_file_manager(path: &Path) {
 // ----------------------------------------------------------------------
 // Public entry point
 // ----------------------------------------------------------------------
+
+fn forget_main_window(window: &Rc<MainWindow>) {
+    MAIN_WINDOW.with(|slot| {
+        let is_current = slot
+            .borrow()
+            .as_ref()
+            .is_some_and(|current| Rc::ptr_eq(current, window));
+        if is_current {
+            *slot.borrow_mut() = None;
+        }
+    });
+}
 
 pub fn show_main_window(app: &adw::Application, file: Option<PathBuf>) {
     if let Some(window) = MAIN_WINDOW.with(|slot| slot.borrow().clone()) {
