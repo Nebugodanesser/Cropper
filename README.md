@@ -36,8 +36,8 @@ Cut the part you need, pick a format, and save. Powered by FFmpeg with a clean G
 
 ## Requirements
 
-Cropper is supported on Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04, and
-Ubuntu 26.04.
+Cropper is supported on Debian 12, Debian 13, Ubuntu 22.04, Ubuntu 24.04,
+Ubuntu 26.04, and Fedora 45.
 
 ### Runtime
 
@@ -78,13 +78,20 @@ sudo apt install -y \
 
 ### Fedora
 
+Fedora enables RPM Fusion so that the full FFmpeg build (with `libx264` and
+`libx265`) can be installed:
+
 ```bash
+sudo dnf install \
+  https://download1.rpmfusion.org/free/fedora/rpmfusion-free-release-$(rpm -E %fedora).noarch.rpm
 sudo dnf install gcc pkg-config gtk4-devel libadwaita-devel ffmpeg \
   gstreamer1-plugins-base gstreamer1-plugins-good \
-  gstreamer1-plugins-bad-free gstreamer1-plugins-libav
+  gstreamer1-plugins-bad-free gstreamer1-plugin-libav
 ```
 
-FFmpeg is available from RPM Fusion on Fedora.
+Fedora's default `ffmpeg-free` package can also be used: Cropper detects the
+missing `libx264` and falls back to OpenH264 for MP4/MKV, and hides the H.265
+presets when `libx265` is unavailable.
 
 ### Arch Linux
 
@@ -256,13 +263,26 @@ cargo install cargo-deb
 make deb
 ```
 
-The desktop file, AppStream metadata, icon, and translations are installed by `make install` and are also listed in `[package.metadata.deb]` in `Cargo.toml`.
+An RPM package can be built on Fedora with `rpmbuild`; the spec lives in
+`packaging/rpm/cropper.spec`:
+
+```bash
+make rpm
+```
+
+The binary RPM is written to `target/rpmbuild/RPMS/` and the source RPM to
+`target/rpmbuild/SRPMS/`.
+
+The desktop file, AppStream metadata, icon, and translations are installed by
+`make install` and are also listed in `[package.metadata.deb]` in
+`Cargo.toml`.
 
 Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_1.2.2-1_amd64.deb
+sudo apt install ./cropper_1.3.0-1_amd64.deb
+sudo dnf install ./cropper-1.3.0-1.fc45.x86_64.rpm
 ```
 
 ## Publishing

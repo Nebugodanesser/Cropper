@@ -10,8 +10,10 @@ APP_ID := io.github.cropper.Cropper
 BINARY := target/release/cropper
 SAMPLE ?= samples/demo.mp4
 SAMPLE_FONT ?= /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+VERSION := $(shell awk -F'"' '/^version = / {print $$2; exit}' Cargo.toml)
+RPMTOP ?= $(CURDIR)/target/rpmbuild
 
-.PHONY: all build test run sample install uninstall deb clean
+.PHONY: all build test run sample install uninstall deb rpm clean
 
 all: build
 
@@ -36,6 +38,14 @@ sample:
 
 deb: build
 	cargo deb
+
+rpm:
+	@mkdir -p $(RPMTOP)/SOURCES
+	tar --exclude-vcs --exclude=target --exclude='*.rpm' \
+		--transform 's,^\.,cropper-$(VERSION),' \
+		-czf $(RPMTOP)/SOURCES/cropper-$(VERSION).tar.gz .
+	rpmbuild --define "_topdir $(RPMTOP)" -ba packaging/rpm/cropper.spec
+	@echo "RPMs are in $(RPMTOP)/RPMS/ and $(RPMTOP)/SRPMS/"
 
 install:
 	@test -x $(BINARY) || { echo "error: $(BINARY) not found; run 'make build' first" >&2; exit 1; }

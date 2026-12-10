@@ -1,3 +1,16 @@
+cropper (1.3.0-1) unstable; urgency=medium
+
+  * Add Fedora 45 support and RPM packaging.
+  * Detect the available H.264 encoder and fall back to OpenH264 when
+    libx264 is missing, as on Fedora's default ffmpeg-free build.
+  * Hide the MP4 and MKV presets when no H.264 encoder is available and
+    select a usable format for existing settings.
+  * Fix GIF output with FFmpeg 9 by removing the duplicate video stream
+    mapping that the GIF muxer rejected.
+  * Document RPM Fusion and the Fedora GStreamer package names.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Thu, 10 Dec 2026 15:50:00 +0300
+
 cropper (1.2.2-1) unstable; urgency=medium
 
   * Prepare the preview on load so the first frame, duration and seeking

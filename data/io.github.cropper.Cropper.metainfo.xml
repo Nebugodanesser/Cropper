@@ -65,6 +65,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.0" date="2026-12-10" type="stable">
+      <description>
+        <p>Adds Fedora 45 support and RPM packaging, falls back to OpenH264 when the installed FFmpeg build lacks libx264, hides MP4/MKV when no H.264 encoder is available, and fixes GIF output with FFmpeg 9.</p>
+      </description>
+    </release>
     <release version="1.2.2" date="2026-12-06" type="stable">
       <description>
         <p>Show the first frame and duration immediately, make the preview slider seek reliably, close the application cleanly when the window is closed, and remove the grey strip above the empty drop zone.</p>

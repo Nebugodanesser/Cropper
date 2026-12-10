@@ -85,16 +85,25 @@ pub struct MainWindow {
     busy: Cell<bool>,
     updating: Cell<bool>,
     close_pending: Cell<bool>,
-    hevc_available: bool,
+    codecs: ffmpeg::Codecs,
     self_weak: RefCell<Weak<MainWindow>>,
 }
 
 impl MainWindow {
     fn new(app: &adw::Application) -> Rc<Self> {
         let mut settings = Settings::load();
-        let hevc_available = ffmpeg::hevc_available();
-        if !hevc_available {
+        let codecs = ffmpeg::Codecs::detect();
+        if !codecs.hevc {
             settings.format = settings.format.without_hevc();
+        }
+        let formats = OutputFormat::available(codecs);
+        if !formats.contains(&settings.format) {
+            // The saved preset cannot be produced by this FFmpeg build (for
+            // example, MP4 without libx264/libopenh264). Fall back to the first
+            // preset that is actually available.
+            if let Some(format) = formats.first() {
+                settings.format = *format;
+            }
         }
         let i18n = I18n::load(settings.language);
 
@@ -375,7 +384,7 @@ impl MainWindow {
             busy: Cell::new(false),
             updating: Cell::new(false),
             close_pending: Cell::new(false),
-            hevc_available,
+            codecs,
             self_weak: RefCell::new(Weak::new()),
         });
         *this.self_weak.borrow_mut() = Rc::downgrade(&this);
@@ -563,7 +572,7 @@ impl MainWindow {
                 if this.updating.get() {
                     return;
                 }
-                let format = OutputFormat::available(this.hevc_available)
+                let format = OutputFormat::available(this.codecs)
                     .get(row.selected() as usize)
                     .copied()
                     .unwrap_or_default();
@@ -791,7 +800,7 @@ impl MainWindow {
         self.progress_title.set_text(&i18n.t("converting"));
         self.cancel_button.set_label(&i18n.t("cancel"));
 
-        let formats = OutputFormat::available(self.hevc_available);
+        let formats = OutputFormat::available(self.codecs);
         let format_labels: Vec<String> = formats
             .iter()
             .map(|format| i18n.t(format.label_key()))
@@ -1187,6 +1196,9 @@ impl MainWindow {
             format,
             quality: self.settings.borrow().quality,
             resolution: self.settings.borrow().resolution,
+            // H.264 presets are only offered when a suitable encoder exists,
+            // so this fallback is never used in practice.
+            h264_encoder: self.codecs.h264.unwrap_or(ffmpeg::H264Encoder::X264),
             start,
             end,
             source_duration: media.info.duration,

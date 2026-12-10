@@ -42,15 +42,28 @@ pub const OUTPUT_FORMATS: [OutputFormat; 8] = [
 
 impl OutputFormat {
     /// Formats that can be offered with the installed encoder set.
-    pub fn available(hevc: bool) -> Vec<Self> {
+    pub fn available(codecs: Codecs) -> Vec<Self> {
         OUTPUT_FORMATS
             .into_iter()
-            .filter(|format| hevc || !format.is_hevc())
+            .filter(|format| {
+                if format.is_hevc() {
+                    codecs.hevc
+                } else if format.uses_h264() {
+                    codecs.h264.is_some()
+                } else {
+                    true
+                }
+            })
             .collect()
     }
 
     pub fn is_hevc(self) -> bool {
         matches!(self, OutputFormat::Mp4Hevc | OutputFormat::MkvHevc)
+    }
+
+    /// H.264-based presets, which need either libx264 or libopenh264.
+    pub fn uses_h264(self) -> bool {
+        matches!(self, OutputFormat::Mp4 | OutputFormat::Mkv)
     }
 
     /// The H.264 preset with the same container, used when libx265 is missing.
@@ -129,6 +142,31 @@ impl OutputFormat {
     }
 }
 
+/// H.264 encoders in the order Cropper prefers them. Fedora's patent-free
+/// FFmpeg build ships libopenh264 but not libx264, so a fallback is needed for
+/// the MP4 and MKV presets to work without RPM Fusion.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum H264Encoder {
+    X264,
+    OpenH264,
+}
+
+impl H264Encoder {
+    pub fn name(self) -> &'static str {
+        match self {
+            H264Encoder::X264 => "libx264",
+            H264Encoder::OpenH264 => "libopenh264",
+        }
+    }
+}
+
+/// The encoders Cropper can use on this system.
+#[derive(Debug, Clone, Copy)]
+pub struct Codecs {
+    pub h264: Option<H264Encoder>,
+    pub hevc: bool,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Quality {
@@ -184,6 +222,15 @@ impl Quality {
             Quality::High => 192,
             Quality::Standard => 128,
             Quality::Small => 96,
+        }
+    }
+
+    /// OpenH264 has no CRF mode; it is driven by a target bitrate instead.
+    pub fn h264_bitrate(self) -> &'static str {
+        match self {
+            Quality::High => "8000k",
+            Quality::Standard => "4000k",
+            Quality::Small => "2000k",
         }
     }
 
@@ -294,17 +341,37 @@ pub fn ffmpeg_available() -> bool {
     tool_available("ffmpeg")
 }
 
-/// Whether the installed FFmpeg build includes the libx265 encoder.
-pub fn hevc_available() -> bool {
+/// Whether the installed FFmpeg build includes the given encoder.
+pub fn encoder_available(name: &str) -> bool {
     Command::new(program("ffmpeg"))
         .args(["-hide_banner", "-encoders"])
         .stdin(Stdio::null())
         .output()
         .map(|output| {
-            output.status.success()
-                && lists_encoder(&String::from_utf8_lossy(&output.stdout), "libx265")
+            output.status.success() && lists_encoder(&String::from_utf8_lossy(&output.stdout), name)
         })
         .unwrap_or(false)
+}
+
+/// Whether the installed FFmpeg build includes the libx265 encoder.
+pub fn hevc_available() -> bool {
+    encoder_available("libx265")
+}
+
+impl Codecs {
+    pub fn detect() -> Self {
+        let h264 = if encoder_available("libx264") {
+            Some(H264Encoder::X264)
+        } else if encoder_available("libopenh264") {
+            Some(H264Encoder::OpenH264)
+        } else {
+            None
+        };
+        Self {
+            h264,
+            hevc: hevc_available(),
+        }
+    }
 }
 
 fn lists_encoder(encoders: &str, name: &str) -> bool {
@@ -515,6 +582,7 @@ pub struct TranscodeJob {
     pub format: OutputFormat,
     pub quality: Quality,
     pub resolution: Resolution,
+    pub h264_encoder: H264Encoder,
     pub start: f64,
     pub end: f64,
     /// Duration of the source, used for progress when no end is set.
@@ -567,23 +635,46 @@ impl TranscodeJob {
             | OutputFormat::MkvHevc => {
                 args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(str::to_string));
                 match self.format {
-                    OutputFormat::Mp4 | OutputFormat::Mkv => {
-                        args.extend(
-                            [
-                                "-c:v",
-                                "libx264",
-                                "-preset",
-                                "medium",
-                                "-crf",
-                                &self.quality.crf().to_string(),
-                                "-pix_fmt",
-                                "yuv420p",
-                                "-profile:v",
-                                "high",
-                            ]
-                            .map(str::to_string),
-                        );
-                    }
+                    OutputFormat::Mp4 | OutputFormat::Mkv => match self.h264_encoder {
+                        H264Encoder::X264 => {
+                            args.extend(
+                                [
+                                    "-c:v",
+                                    self.h264_encoder.name(),
+                                    "-preset",
+                                    "medium",
+                                    "-crf",
+                                    &self.quality.crf().to_string(),
+                                    "-pix_fmt",
+                                    "yuv420p",
+                                    "-profile:v",
+                                    "high",
+                                ]
+                                .map(str::to_string),
+                            );
+                        }
+                        H264Encoder::OpenH264 => {
+                            // Fedora's ffmpeg-free build has no libx264. OpenH264
+                            // only exposes bitrate-based rate control.
+                            args.extend(
+                                [
+                                    "-c:v",
+                                    self.h264_encoder.name(),
+                                    "-b:v",
+                                    self.quality.h264_bitrate(),
+                                    "-rc_mode",
+                                    "bitrate",
+                                    "-allow_skip_frames",
+                                    "1",
+                                    "-pix_fmt",
+                                    "yuv420p",
+                                    "-profile:v",
+                                    "high",
+                                ]
+                                .map(str::to_string),
+                            );
+                        }
+                    },
                     OutputFormat::Mp4Hevc | OutputFormat::MkvHevc => {
                         args.extend(
                             [
@@ -653,7 +744,10 @@ impl TranscodeJob {
                     self.quality.gif_fps(),
                     self.quality.gif_width()
                 );
-                args.extend(["-map", "0:v:0", "-an", "-filter_complex"].map(str::to_string));
+                // The filter graph already selects [0:v:0]. Adding `-map 0:v:0`
+                // as well makes current FFmpeg map a second video stream and the
+                // GIF muxer rejects the output.
+                args.extend(["-an", "-filter_complex"].map(str::to_string));
                 args.push(filter);
                 args.extend(["-loop", "0"].map(str::to_string));
             }
@@ -865,6 +959,7 @@ mod tests {
             format,
             quality: Quality::Standard,
             resolution: Resolution::Original,
+            h264_encoder: H264Encoder::X264,
             start: 10.0,
             end: 25.5,
             source_duration: 60.0,
@@ -924,18 +1019,51 @@ mod tests {
         assert_eq!(Quality::Small.hevc_crf(), 32);
     }
 
+    fn x264_codecs() -> Codecs {
+        Codecs {
+            h264: Some(H264Encoder::X264),
+            hevc: true,
+        }
+    }
+
     #[test]
     fn hevc_formats_are_hidden_without_libx265() {
-        let all = OutputFormat::available(true);
+        let all = OutputFormat::available(x264_codecs());
         assert_eq!(all.len(), OUTPUT_FORMATS.len());
         assert!(all.contains(&OutputFormat::Mp4Hevc));
 
-        let without_hevc = OutputFormat::available(false);
+        let without_hevc = OutputFormat::available(Codecs {
+            hevc: false,
+            ..x264_codecs()
+        });
         assert_eq!(without_hevc.len(), OUTPUT_FORMATS.len() - 2);
         assert!(!without_hevc.iter().any(|format| format.is_hevc()));
         assert!(without_hevc.contains(&OutputFormat::Mp4));
         assert!(without_hevc.contains(&OutputFormat::Mkv));
         assert_eq!(OutputFormat::MkvHevc.without_hevc(), OutputFormat::Mkv);
+    }
+
+    #[test]
+    fn h264_formats_are_hidden_without_an_h264_encoder() {
+        let formats = OutputFormat::available(Codecs {
+            h264: None,
+            hevc: true,
+        });
+        assert!(!formats.contains(&OutputFormat::Mp4));
+        assert!(!formats.contains(&OutputFormat::Mkv));
+        assert!(formats.contains(&OutputFormat::Webm));
+        assert!(formats.contains(&OutputFormat::Copy));
+    }
+
+    #[test]
+    fn openh264_fallback_uses_bitrate_control() {
+        let mut job = job(OutputFormat::Mp4);
+        job.h264_encoder = H264Encoder::OpenH264;
+        let args = job.build_args();
+        assert!(args.contains(&"libopenh264".to_string()));
+        assert!(!args.contains(&"libx264".to_string()));
+        assert!(!args.contains(&"crf".to_string()));
+        assert!(args.windows(2).any(|pair| pair == ["-rc_mode", "bitrate"]));
     }
 
     #[test]
@@ -967,6 +1095,9 @@ mod tests {
         assert!(args.contains(&"-an".to_string()));
         assert!(args.iter().any(|argument| argument.contains("palettegen")));
         assert!(args.contains(&"-loop".to_string()));
+        // FFmpeg maps the filter graph output itself; an extra -map would add
+        // a second video stream that the GIF muxer rejects.
+        assert!(!args.windows(2).any(|pair| pair == ["-map", "0:v:0"]));
     }
 
     #[test]
