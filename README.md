@@ -4,9 +4,9 @@
 
 # Cropper
 
-**A small, friendly video trimmer and converter for GNOME.**
+**A small, friendly video editor and converter for GNOME.**
 
-Cut the part you need, pick a format, and save. Powered by FFmpeg with a clean GTK 4 / libadwaita interface.
+Split a clip into parts, trim and reorder them on a timeline, preview the result, and export it. Powered by FFmpeg with a clean GTK 4 / libadwaita interface.
 
 [![Rust](https://img.shields.io/badge/Rust-1.85%2B-b7410e?logo=rust&logoColor=white)](https://www.rust-lang.org)
 [![GTK](https://img.shields.io/badge/GTK-4.6%2B-4a86cf?logo=gtk&logoColor=white)](https://gtk.org)
@@ -23,7 +23,9 @@ Cut the part you need, pick a format, and save. Powered by FFmpeg with a clean G
 
 ## Features
 
-- **Simple trimming** — set a start and end time, or place the playhead and click the marker buttons.
+- **Timeline editing** — split at the playhead, trim each part by dragging its edges, delete parts with ripple, and drag clips to reorder them.
+- **Live sequence preview** — play the edited result, not just the source, before exporting.
+- **Undo and redo** — experiment freely, then step back through your edits.
 - **Built-in preview** — play, pause, and seek without leaving the app.
 - **Useful presets** — MP4 and MKV with H.264 or H.265, WebM, GIF, MP3, or a fast stream-copy cut with no re-encoding.
 - **Quality and resolution controls** — High, Standard, and Small quality presets, plus 4K to 480p output sizes.
@@ -148,17 +150,28 @@ sudo make uninstall
 ## Usage
 
 1. Open a video with **Choose video…**, drag and drop it onto the window, or run `cropper video.mp4`.
-2. Scrub the preview and press the marker buttons next to **Start** and **End** to use the current playhead position. You can also type timecodes such as `00:01:30.500`.
+2. Edit on the timeline:
+   - Click the ruler to move the playhead.
+   - Press **Split** (or <kbd>S</kbd>) to cut the clip at the playhead.
+   - Drag a clip's left or right edge to trim it. Zoom in for frame-accurate edits.
+   - Drag a clip sideways to reorder it, or press <kbd>Delete</kbd> to remove the selected part. Later parts move left to close the gap.
+   - Use the undo/redo buttons or <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>.
+   - Zoom in for frame-level work, or press **Fit** to show the whole project.
 3. Choose the output format, quality, and resolution.
 4. By default, results are saved to your **Videos** folder (the XDG Videos directory). Use the folder button next to **Save to** to pick a different folder.
-5. Press **Trim and save**. When the job finishes, use **Show file** in the notification to open the result in your file manager.
+5. Press **Export video** in the header. When the job finishes, use **Show file** in the notification to open the result in your file manager.
 
 ### Keyboard shortcuts
 
 | Shortcut | Action |
 | --- | --- |
+| <kbd>Space</kbd> | Play or pause the edited sequence |
+| <kbd>S</kbd> | Split at the playhead |
+| <kbd>Delete</kbd> | Delete the selected segment |
+| <kbd>Ctrl</kbd>+<kbd>Z</kbd> | Undo |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd> or <kbd>Ctrl</kbd>+<kbd>Y</kbd> | Redo |
 | <kbd>Ctrl</kbd>+<kbd>O</kbd> | Choose a video |
-| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Trim and save |
+| <kbd>Ctrl</kbd>+<kbd>Enter</kbd> | Export video |
 | <kbd>Ctrl</kbd>+<kbd>,</kbd> | Open settings |
 | <kbd>Ctrl</kbd>+<kbd>Q</kbd> | Quit |
 
@@ -186,7 +199,7 @@ regenerate it.
 | **WebM** | VP9 | Opus | Smaller files, but slower to encode. |
 | **MKV** | H.264 | AAC | Matroska container. |
 | **MKV (H.265)** | H.265 | AAC | Matroska container with HEVC video. |
-| **Copy** | Original | Original | No re-encoding. Fastest option and no quality loss, but cuts land on the nearest keyframe. |
+| **Copy** | Original | Original | No re-encoding; only available when the project is a single segment. Cuts land on the nearest keyframe. |
 | **GIF** | GIF | — | Silent, palette-optimized animation for short clips. |
 | **MP3** | — | MP3 | Audio only. |
 
@@ -246,7 +259,7 @@ To fix a string or add a local variation, copy the relevant file there and edit 
 
 Cropper calls `ffprobe` to read the duration, codecs, dimensions, and frame rate. Conversions are run in a background thread with `-progress pipe:1`, which provides the progress bar and speed display. Cancelling kills FFmpeg and removes the incomplete output file.
 
-For re-encoded formats, seeking uses FFmpeg's input-side `-ss` followed by an accurate trim, so the saved clip starts at the requested time. The **Copy** preset uses stream copy instead: it is much faster and lossless, but can only cut at keyframes.
+For re-encoded formats, the export uses one FFmpeg filter graph with a `trim`/`atrim` pair per segment and a `concat` stage, so all parts are joined in a single pass. The **Copy** preset uses stream copy instead: it is much faster and lossless, but it only works for a single segment and can only cut at keyframes.
 
 If FFmpeg is somewhere unusual, point Cropper at it with environment variables:
 
@@ -281,8 +294,8 @@ Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_1.3.0-1_amd64.deb
-sudo dnf install ./cropper-1.3.0-1.fc45.x86_64.rpm
+sudo apt install ./cropper_2.0.0-1_amd64.deb
+sudo dnf install ./cropper-2.0.0-1.fc45.x86_64.rpm
 ```
 
 ## Publishing

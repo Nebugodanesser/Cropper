@@ -7,23 +7,16 @@ use std::time::Duration;
 use adw::prelude::*;
 
 use crate::ffmpeg::{
-    self, JobEvent, MediaInfo, OutputFormat, Quality, Resolution, TranscodeJob, format_short,
-    format_timecode, parse_timecode,
+    self, JobEvent, MediaInfo, OutputFormat, Quality, Resolution, TranscodeJob, TrimSegment,
+    format_short,
 };
 use crate::i18n::I18n;
 use crate::paths;
 use crate::preview::Preview;
 use crate::settings::{Appearance, Language, Settings};
+use crate::timeline::{Project, Timeline};
 
 pub const APP_ID: &str = "io.github.cropper.Cropper";
-
-/// Shortest range the marker buttons will produce. Typing a shorter range
-/// directly into the fields is still allowed.
-const MIN_MARK_RANGE: f64 = 0.1;
-
-fn trim_range_ok(start: f64, end: f64) -> bool {
-    end - start >= MIN_MARK_RANGE
-}
 
 thread_local! {
     static MAIN_WINDOW: RefCell<Option<Rc<MainWindow>>> = const { RefCell::new(None) };
@@ -48,14 +41,9 @@ pub struct MainWindow {
     file_row: adw::ActionRow,
     file_open_button: gtk::Button,
 
-    trim_group: adw::PreferencesGroup,
-    start_row: adw::ActionRow,
-    start_entry: gtk::Entry,
-    start_mark: gtk::Button,
-    end_row: adw::ActionRow,
-    end_entry: gtk::Entry,
-    end_mark: gtk::Button,
-    duration_row: adw::ActionRow,
+    timeline: Timeline,
+    playing: Cell<bool>,
+    play_segment: Cell<Option<usize>>,
 
     output_group: adw::PreferencesGroup,
     format_row: adw::ComboRow,
@@ -65,10 +53,8 @@ pub struct MainWindow {
     folder_button: gtk::Button,
 
     progress_box: gtk::Box,
-    progress_title: gtk::Label,
     progress_percent: gtk::Label,
     progress_bar: gtk::ProgressBar,
-    status_label: gtk::Label,
     convert_button: gtk::Button,
     cancel_button: gtk::Button,
 
@@ -110,8 +96,8 @@ impl MainWindow {
         let window = adw::ApplicationWindow::builder()
             .application(app)
             .title(i18n.t("window_title"))
-            .default_width(980)
-            .default_height(720)
+            .default_width(1180)
+            .default_height(860)
             .icon_name(APP_ID)
             .build();
 
@@ -121,33 +107,84 @@ impl MainWindow {
 
         let menu_button = gtk::MenuButton::new();
         menu_button.set_icon_name("open-menu-symbolic");
-        header.pack_end(&menu_button);
+
+        // Export lives in the header: it is always reachable and keeps the
+        // inspector short enough to fit without scrolling on small screens.
+        let convert_button = gtk::Button::with_label(&i18n.t("export_video"));
+        convert_button.add_css_class("suggested-action");
+        convert_button.add_css_class("pill");
+        convert_button.set_valign(gtk::Align::Center);
+        convert_button.set_sensitive(false);
+
+        let progress_bar = gtk::ProgressBar::new();
+        progress_bar.set_show_text(false);
+        progress_bar.set_size_request(140, -1);
+        progress_bar.set_valign(gtk::Align::Center);
+        progress_bar.add_css_class("conversion-progress");
+
+        let progress_percent = gtk::Label::new(Some("0%"));
+        progress_percent.add_css_class("progress-percent");
+
+        let cancel_button = gtk::Button::new();
+        cancel_button.set_icon_name("media-playback-stop-symbolic");
+        cancel_button.add_css_class("flat");
+        cancel_button.set_tooltip_text(Some(&i18n.t("cancel")));
+        cancel_button.set_valign(gtk::Align::Center);
+
+        let progress_box = gtk::Box::new(gtk::Orientation::Horizontal, 8);
+        progress_box.set_valign(gtk::Align::Center);
+        progress_box.set_visible(false);
+        progress_box.append(&progress_bar);
+        progress_box.append(&progress_percent);
+        progress_box.append(&cancel_button);
+
+        let header_end = gtk::Box::new(gtk::Orientation::Horizontal, 6);
+        header_end.set_valign(gtk::Align::Center);
+        header_end.append(&convert_button);
+        header_end.append(&progress_box);
+        header_end.append(&menu_button);
+        header.pack_end(&header_end);
 
         let toolbar = gtk::Box::new(gtk::Orientation::Vertical, 0);
         toolbar.append(&header);
         let toast_overlay = adw::ToastOverlay::new();
 
-        // A two-column layout keeps the preview and the settings side by side
-        // on ordinary laptop screens, so the main action stays visible.
-        let scrolled = gtk::ScrolledWindow::new();
-        scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
-        scrolled.set_vexpand(true);
-        let columns = gtk::Box::new(gtk::Orientation::Horizontal, 20);
-        columns.set_margin_top(18);
-        columns.set_margin_bottom(18);
-        columns.set_margin_start(18);
-        columns.set_margin_end(18);
+        // The editor is split into a preview area, a right-hand inspector and
+        // a full-width timeline. The timeline is pinned to the bottom so it
+        // stays visible while the upper columns scroll on short windows.
+        let layout = gtk::Box::new(gtk::Orientation::Vertical, 12);
+        layout.set_margin_top(18);
+        layout.set_margin_bottom(12);
+        layout.set_margin_start(18);
+        layout.set_margin_end(18);
+        layout.set_vexpand(true);
+
+        let main_box = gtk::Box::new(gtk::Orientation::Vertical, 14);
+        main_box.set_vexpand(true);
+        // Leave a few pixels between the cards and the scrolled window edge;
+        // otherwise the viewport clips their soft shadows on both sides.
+        main_box.set_margin_start(4);
+        main_box.set_margin_end(4);
+
+        let columns = gtk::Box::new(gtk::Orientation::Horizontal, 18);
         columns.set_vexpand(true);
-        let left_column = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        columns.set_homogeneous(true);
+        let left_column = gtk::Box::new(gtk::Orientation::Vertical, 12);
         left_column.set_hexpand(true);
         left_column.set_valign(gtk::Align::Start);
-        let right_column = gtk::Box::new(gtk::Orientation::Vertical, 18);
+        let right_column = gtk::Box::new(gtk::Orientation::Vertical, 14);
         right_column.set_hexpand(true);
         right_column.set_valign(gtk::Align::Start);
         columns.append(&left_column);
         columns.append(&right_column);
-        scrolled.set_child(Some(&columns));
-        toast_overlay.set_child(Some(&scrolled));
+        main_box.append(&columns);
+
+        let scrolled = gtk::ScrolledWindow::new();
+        scrolled.set_policy(gtk::PolicyType::Never, gtk::PolicyType::Automatic);
+        scrolled.set_vexpand(true);
+        scrolled.set_child(Some(&main_box));
+        layout.append(&scrolled);
+        toast_overlay.set_child(Some(&layout));
         toast_overlay.set_vexpand(true);
         toolbar.append(&toast_overlay);
         window.set_content(Some(&toolbar));
@@ -176,6 +213,7 @@ impl MainWindow {
         file_group.add(&empty_box);
 
         let preview = Preview::new();
+        preview.set_controls_visible(false);
         preview.widget().set_visible(false);
         file_group.add(preview.widget());
 
@@ -194,45 +232,6 @@ impl MainWindow {
             list.set_visible(false);
         }
         left_column.append(&file_group);
-
-        // ----- trim --------------------------------------------------------
-        let trim_group = adw::PreferencesGroup::new();
-        trim_group.set_sensitive(false);
-
-        let start_row = adw::ActionRow::new();
-        start_row.set_activatable(false);
-        let start_entry = time_entry();
-        let start_mark = gtk::Button::new();
-        start_mark.set_icon_name("media-skip-backward-symbolic");
-        start_mark.add_css_class("flat");
-        start_mark.add_css_class("circular");
-        start_mark.set_valign(gtk::Align::Center);
-        let start_suffix = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        start_suffix.set_valign(gtk::Align::Center);
-        start_suffix.append(&start_entry);
-        start_suffix.append(&start_mark);
-        start_row.add_suffix(&start_suffix);
-        trim_group.add(&start_row);
-
-        let end_row = adw::ActionRow::new();
-        end_row.set_activatable(false);
-        let end_entry = time_entry();
-        let end_mark = gtk::Button::new();
-        end_mark.set_icon_name("media-skip-forward-symbolic");
-        end_mark.add_css_class("flat");
-        end_mark.add_css_class("circular");
-        end_mark.set_valign(gtk::Align::Center);
-        let end_suffix = gtk::Box::new(gtk::Orientation::Horizontal, 6);
-        end_suffix.set_valign(gtk::Align::Center);
-        end_suffix.append(&end_entry);
-        end_suffix.append(&end_mark);
-        end_row.add_suffix(&end_suffix);
-        trim_group.add(&end_row);
-
-        let duration_row = adw::ActionRow::new();
-        duration_row.set_activatable(false);
-        trim_group.add(&duration_row);
-        left_column.append(&trim_group);
 
         // ----- output ------------------------------------------------------
         let output_group = adw::PreferencesGroup::new();
@@ -257,59 +256,10 @@ impl MainWindow {
         output_group.add(&folder_row);
         right_column.append(&output_group);
 
-        // ----- action ------------------------------------------------------
-        let action_group = adw::PreferencesGroup::new();
-        let action_box = gtk::Box::new(gtk::Orientation::Vertical, 12);
-        action_box.set_margin_top(6);
-        action_box.set_margin_bottom(8);
-
-        let progress_box = gtk::Box::new(gtk::Orientation::Vertical, 6);
-        progress_box.set_visible(false);
-        progress_box.set_margin_start(2);
-        progress_box.set_margin_end(2);
-        progress_box.set_margin_top(4);
-        progress_box.set_margin_bottom(2);
-
-        let progress_header = gtk::Box::new(gtk::Orientation::Horizontal, 8);
-        let progress_title = gtk::Label::new(Some(&i18n.t("converting")));
-        progress_title.set_xalign(0.0);
-        progress_title.set_hexpand(true);
-        progress_title.add_css_class("progress-title");
-        let progress_percent = gtk::Label::new(Some("0%"));
-        progress_percent.set_xalign(1.0);
-        progress_percent.add_css_class("progress-percent");
-        progress_header.append(&progress_title);
-        progress_header.append(&progress_percent);
-
-        let progress_bar = gtk::ProgressBar::new();
-        progress_bar.set_show_text(false);
-        progress_bar.set_hexpand(true);
-        progress_bar.add_css_class("conversion-progress");
-        let status_label = gtk::Label::new(None);
-        status_label.set_xalign(0.0);
-        status_label.set_wrap(true);
-        status_label.add_css_class("dim-label");
-        status_label.add_css_class("caption");
-        progress_box.append(&progress_header);
-        progress_box.append(&progress_bar);
-        progress_box.append(&status_label);
-        action_box.append(&progress_box);
-
-        let convert_button = gtk::Button::with_label(&i18n.t("convert"));
-        convert_button.add_css_class("suggested-action");
-        convert_button.add_css_class("pill");
-        convert_button.set_height_request(42);
-        convert_button.set_hexpand(true);
-        convert_button.set_sensitive(false);
-        let cancel_button = gtk::Button::with_label(&i18n.t("cancel"));
-        cancel_button.add_css_class("pill");
-        cancel_button.set_height_request(42);
-        cancel_button.set_hexpand(true);
-        cancel_button.set_visible(false);
-        action_box.append(&convert_button);
-        action_box.append(&cancel_button);
-        action_group.add(&action_box);
-        right_column.append(&action_group);
+        // The timeline spans the full width below the preview and inspector.
+        let timeline = Timeline::new();
+        timeline.widget().set_visible(false);
+        layout.append(timeline.widget());
 
         // ----- settings window --------------------------------------------
         let settings_window = adw::Window::builder()
@@ -351,14 +301,9 @@ impl MainWindow {
             preview,
             file_row,
             file_open_button,
-            trim_group,
-            start_row,
-            start_entry,
-            start_mark,
-            end_row,
-            end_entry,
-            end_mark,
-            duration_row,
+            timeline,
+            playing: Cell::new(false),
+            play_segment: Cell::new(None),
             output_group,
             format_row,
             quality_row,
@@ -366,10 +311,8 @@ impl MainWindow {
             folder_row,
             folder_button,
             progress_box,
-            progress_title,
             progress_percent,
             progress_bar,
-            status_label,
             convert_button,
             cancel_button,
             settings_window,
@@ -388,6 +331,29 @@ impl MainWindow {
             self_weak: RefCell::new(Weak::new()),
         });
         *this.self_weak.borrow_mut() = Rc::downgrade(&this);
+
+        let weak = this.weak();
+        let seek_weak = weak.clone();
+        let changed_weak = weak.clone();
+        let play_weak = weak;
+        this.timeline.set_callbacks(
+            Box::new(move |seconds| {
+                if let Some(this) = seek_weak.upgrade() {
+                    this.seek_output(seconds);
+                }
+            }),
+            Box::new(move || {
+                if let Some(this) = changed_weak.upgrade() {
+                    this.sync_editor();
+                }
+            }),
+            Box::new(|_| {}),
+            Box::new(move || {
+                if let Some(this) = play_weak.upgrade() {
+                    this.toggle_playback();
+                }
+            }),
+        );
 
         let show_file_action =
             gio::SimpleAction::new("show-file", Some(gtk::glib::VariantTy::STRING));
@@ -452,6 +418,7 @@ impl MainWindow {
         this.wire_actions();
         this.wire_settings();
         this.wire_drop();
+        this.wire_keys();
         this.wire_window();
         this.apply_appearance();
         this.retranslate();
@@ -517,52 +484,6 @@ impl MainWindow {
         self.folder_button.connect_clicked(move |_| {
             if let Some(this) = this.upgrade() {
                 this.choose_output_folder();
-            }
-        });
-
-        let this = weak.clone();
-        self.start_entry.connect_activate(move |_| {
-            if let Some(this) = this.upgrade() {
-                this.apply_trim_entries();
-            }
-        });
-
-        let this = weak.clone();
-        self.end_entry.connect_activate(move |_| {
-            if let Some(this) = this.upgrade() {
-                this.apply_trim_entries();
-            }
-        });
-
-        let this = weak.clone();
-        self.start_mark.connect_clicked(move |_| {
-            if let Some(this) = this.upgrade() {
-                let start = format_timecode(this.preview.position());
-                let new_start = parse_timecode(&start).unwrap_or(0.0);
-                let end = parse_timecode(&this.end_entry.text()).unwrap_or(f64::INFINITY);
-                if !trim_range_ok(new_start, end) {
-                    let text = this.i18n.borrow().t("mark_before_end");
-                    this.toast(&text, 4);
-                    return;
-                }
-                this.start_entry.set_text(&start);
-                this.apply_trim_entries();
-            }
-        });
-
-        let this = weak.clone();
-        self.end_mark.connect_clicked(move |_| {
-            if let Some(this) = this.upgrade() {
-                let end = format_timecode(this.preview.position());
-                let new_end = parse_timecode(&end).unwrap_or(0.0);
-                let start = parse_timecode(&this.start_entry.text()).unwrap_or(0.0);
-                if !trim_range_ok(start, new_end) {
-                    let text = this.i18n.borrow().t("mark_after_start");
-                    this.toast(&text, 4);
-                    return;
-                }
-                this.end_entry.set_text(&end);
-                this.apply_trim_entries();
             }
         });
 
@@ -667,6 +588,63 @@ impl MainWindow {
         self.window.add_controller(drop);
     }
 
+    fn wire_keys(&self) {
+        let weak = self.weak();
+        let keys = gtk::EventControllerKey::new();
+        keys.set_propagation_phase(gtk::PropagationPhase::Capture);
+        keys.connect_key_pressed(move |_, key, _, modifier| {
+            use gtk::gdk::{Key, ModifierType};
+            use gtk::glib::Propagation;
+
+            let Some(this) = weak.upgrade() else {
+                return Propagation::Proceed;
+            };
+            let focus = gtk::prelude::GtkWindowExt::focus(&this.window);
+            let editing = focus.as_ref().is_some_and(|widget| {
+                widget.is::<gtk::Entry>()
+                    || widget.is::<gtk::TextView>()
+                    || widget.is::<gtk::SpinButton>()
+            });
+            if editing {
+                return Propagation::Proceed;
+            }
+            let ctrl = modifier.contains(ModifierType::CONTROL_MASK);
+            let shift = modifier.contains(ModifierType::SHIFT_MASK);
+            match key {
+                Key::Delete | Key::KP_Delete => {
+                    this.timeline.delete_selected();
+                    Propagation::Stop
+                }
+                Key::s | Key::S if !ctrl => {
+                    this.timeline.split_at_playhead();
+                    Propagation::Stop
+                }
+                Key::space
+                    if !focus
+                        .as_ref()
+                        .is_some_and(|widget| widget.is::<gtk::Button>()) =>
+                {
+                    this.toggle_playback();
+                    Propagation::Stop
+                }
+                Key::z | Key::Z if ctrl && !shift => {
+                    this.timeline.undo();
+                    Propagation::Stop
+                }
+                Key::z | Key::Z if ctrl && shift => {
+                    this.timeline.redo();
+                    Propagation::Stop
+                }
+                Key::y | Key::Y if ctrl => {
+                    this.timeline.redo();
+                    Propagation::Stop
+                }
+                _ => Propagation::Proceed,
+            }
+        });
+        self.window.add_controller(keys);
+    }
+
     fn wire_window(&self) {
         let weak = self.weak();
         self.window.connect_close_request(move |window| {
@@ -694,11 +672,12 @@ impl MainWindow {
 
     fn start_tick(&self) {
         let weak = self.weak();
-        gtk::glib::timeout_add_local(Duration::from_millis(150), move || {
+        gtk::glib::timeout_add_local(Duration::from_millis(60), move || {
             let Some(this) = weak.upgrade() else {
                 return gtk::glib::ControlFlow::Break;
             };
             this.preview.tick();
+            this.advance_playback();
             this.drain_job_events();
             gtk::glib::ControlFlow::Continue
         });
@@ -765,15 +744,7 @@ impl MainWindow {
         self.file_open_button
             .set_tooltip_text(Some(&i18n.t("change_video")));
 
-        self.trim_group
-            .set_title(&gtk::glib::markup_escape_text(&i18n.t("group_trim")));
-        self.start_row.set_title(&i18n.t("start"));
-        self.end_row.set_title(&i18n.t("end"));
-        self.start_mark
-            .set_tooltip_text(Some(&i18n.t("set_playhead")));
-        self.end_mark
-            .set_tooltip_text(Some(&i18n.t("set_playhead")));
-        self.duration_row.set_title(&i18n.t("duration"));
+        self.timeline.retranslate(&i18n);
 
         self.output_group
             .set_title(&gtk::glib::markup_escape_text(&i18n.t("group_output")));
@@ -792,13 +763,12 @@ impl MainWindow {
 
         self.update_format_hint();
         self.update_folder_subtitle();
-        self.update_duration_label();
+        self.update_convert_sensitivity();
 
         if !self.busy.get() {
-            self.convert_button.set_label(&i18n.t("convert"));
+            self.convert_button.set_label(&i18n.t("export_video"));
         }
-        self.progress_title.set_text(&i18n.t("converting"));
-        self.cancel_button.set_label(&i18n.t("cancel"));
+        self.cancel_button.set_tooltip_text(Some(&i18n.t("cancel")));
 
         let formats = OutputFormat::available(self.codecs);
         let format_labels: Vec<String> = formats
@@ -953,6 +923,7 @@ impl MainWindow {
         if self.busy.get() {
             return;
         }
+        self.stop_playback();
         let path = path.canonicalize().unwrap_or(path);
         let info = match ffmpeg::probe(&path) {
             Ok(info) => info,
@@ -974,12 +945,10 @@ impl MainWindow {
             list.set_visible(true);
         }
         self.file_row.set_visible(true);
-        self.trim_group.set_sensitive(true);
+        self.timeline.widget().set_visible(true);
         self.preview.load(&path);
         self.preview.set_duration(duration);
-        self.start_entry.set_text(&format_timecode(0.0));
-        self.end_entry.set_text(&format_timecode(duration));
-        self.update_duration_label();
+        self.timeline.load(Project::from_source(duration));
         self.update_file_meta();
         self.update_folder_subtitle();
         self.update_convert_sensitivity();
@@ -1030,52 +999,101 @@ impl MainWindow {
     }
 
     // ------------------------------------------------------------------
-    // Trim
+    // Timeline
     // ------------------------------------------------------------------
 
-    fn apply_trim_entries(&self) {
-        if self.busy.get() {
+    fn sync_editor(&self) {
+        if self.playing.get() {
+            self.stop_playback();
+        }
+        self.update_convert_sensitivity();
+        if let Some(media) = self.media.borrow().as_ref() {
+            self.preview.set_duration(media.info.duration);
+        }
+    }
+
+    fn seek_output(&self, output: f64) {
+        if self.playing.get() {
+            self.stop_playback();
+        }
+        let project = self.timeline.project();
+        if let Some((_, source)) = project.locate(output) {
+            self.preview.seek(source);
+        }
+    }
+
+    fn stop_playback(&self) {
+        self.playing.set(false);
+        self.play_segment.set(None);
+        self.timeline.set_playing(false);
+        self.preview.pause();
+    }
+
+    fn toggle_playback(&self) {
+        if self.playing.get() {
+            self.stop_playback();
             return;
         }
-        if let Err(key) = self.read_trim(true) {
-            let text = self.i18n.borrow().t(key);
-            self.toast(&text, 4);
+        let project = self.timeline.project();
+        if project.segments.is_empty() {
+            return;
         }
-    }
-
-    /// Parses and validates the start/end entries. When `apply` is true the
-    /// fields are rewritten in a normalized form.
-    fn read_trim(&self, apply: bool) -> Result<(f64, f64), &'static str> {
-        let media = self.media.borrow();
-        let Some(media) = media.as_ref() else {
-            return Err("no_file");
+        let total = project.duration();
+        if total <= 0.0 {
+            return;
+        }
+        let mut output = self.timeline.playhead();
+        if output >= total - 0.01 {
+            output = 0.0;
+            self.timeline.set_playhead(0.0);
+        }
+        let Some((index, source)) = project.locate(output) else {
+            return;
         };
-        let duration = media.info.duration.max(0.0);
-        let start = parse_timecode(&self.start_entry.text()).ok_or("invalid_time")?;
-        let end = parse_timecode(&self.end_entry.text()).ok_or("invalid_time")?;
-        let start = start.clamp(0.0, duration);
-        let end = end.clamp(0.0, duration);
-        if end <= start {
-            return Err("start_before_end");
-        }
-        if apply {
-            self.start_entry.set_text(&format_timecode(start));
-            self.end_entry.set_text(&format_timecode(end));
-            self.update_duration_label();
-        }
-        Ok((start, end))
+        self.preview.seek_now(source);
+        self.preview.play();
+        self.playing.set(true);
+        self.play_segment.set(Some(index));
+        self.timeline.set_playing(true);
     }
 
-    fn update_duration_label(&self) {
-        let text = self
-            .read_trim(false)
-            .map(|(start, end)| format_short(end - start))
-            .unwrap_or_else(|_| "—".to_string());
-        self.duration_row.set_subtitle(&text);
+    fn advance_playback(&self) {
+        if !self.playing.get() {
+            return;
+        }
+        let project = self.timeline.project();
+        let Some(index) = self.play_segment.get() else {
+            self.stop_playback();
+            return;
+        };
+        let Some(segment) = project.segments.get(index).copied() else {
+            self.stop_playback();
+            return;
+        };
+        let source = self.preview.position();
+        let ended = self.preview.is_ended() || source >= segment.end - 0.06;
+        if ended {
+            if index + 1 < project.segments.len() {
+                let next = index + 1;
+                let next_segment = project.segments[next];
+                self.timeline.set_playhead(project.start_at(next));
+                self.play_segment.set(Some(next));
+                self.preview.seek_now(next_segment.start);
+                self.preview.play();
+            } else {
+                self.stop_playback();
+                self.timeline.set_playhead(project.duration());
+            }
+            return;
+        }
+        let output = project.source_to_output(index, source);
+        self.timeline.set_playhead(output.min(project.duration()));
     }
 
     fn update_convert_sensitivity(&self) {
-        let ready = self.media.borrow().is_some() && !self.busy.get();
+        let ready = self.media.borrow().is_some()
+            && !self.busy.get()
+            && !self.timeline.project().segments.is_empty();
         self.convert_button.set_sensitive(ready);
     }
 
@@ -1141,14 +1159,12 @@ impl MainWindow {
         if self.busy.get() {
             return;
         }
-        let (start, end) = match self.read_trim(true) {
-            Ok(range) => range,
-            Err(key) => {
-                let text = self.i18n.borrow().t(key);
-                self.toast(&text, 4);
-                return;
-            }
-        };
+        let project = self.timeline.project();
+        if project.segments.is_empty() {
+            let text = self.i18n.borrow().t("no_file");
+            self.toast(&text, 4);
+            return;
+        }
 
         let media = self.media.borrow();
         let Some(media) = media.as_ref() else {
@@ -1175,6 +1191,11 @@ impl MainWindow {
             self.toast(&text, 5);
             return;
         }
+        if format == OutputFormat::Copy && project.segments.len() > 1 {
+            let text = self.i18n.borrow().t("copy_multi_unsupported");
+            self.toast(&text, 6);
+            return;
+        }
         drop(settings);
 
         if let Err(error) = std::fs::create_dir_all(self.effective_output_dir()) {
@@ -1199,22 +1220,27 @@ impl MainWindow {
             // H.264 presets are only offered when a suitable encoder exists,
             // so this fallback is never used in practice.
             h264_encoder: self.codecs.h264.unwrap_or(ffmpeg::H264Encoder::X264),
-            start,
-            end,
+            segments: project
+                .segments
+                .iter()
+                .map(|segment| TrimSegment {
+                    start: segment.start,
+                    end: segment.end,
+                })
+                .collect(),
+            has_audio: media.info.has_audio(),
             source_duration: media.info.duration,
         };
 
         self.preview.pause();
         self.busy.set(true);
         self.progress_box.set_visible(true);
+        self.convert_button.set_visible(false);
         self.progress_bar.set_fraction(0.0);
         self.progress_percent.set_text("0%");
-        self.status_label
-            .set_text(&self.i18n.borrow().t("starting"));
-        self.cancel_button.set_visible(true);
+        self.progress_bar
+            .set_tooltip_text(Some(&self.i18n.borrow().t("starting")));
         self.cancel_button.set_sensitive(true);
-        self.convert_button
-            .set_label(&self.i18n.borrow().t("converting"));
         self.set_controls_sensitive(false);
 
         let (sender, receiver) = mpsc::channel();
@@ -1241,7 +1267,7 @@ impl MainWindow {
         if let Some(job) = self.job.borrow().as_ref() {
             job.cancel();
             self.cancel_button.set_sensitive(false);
-            self.status_label
+            self.progress_percent
                 .set_text(&self.i18n.borrow().t("cancelling"));
         }
     }
@@ -1249,8 +1275,7 @@ impl MainWindow {
     fn set_controls_sensitive(&self, sensitive: bool) {
         self.file_group.set_sensitive(sensitive);
         self.output_group.set_sensitive(sensitive);
-        self.trim_group
-            .set_sensitive(sensitive && self.media.borrow().is_some());
+        self.timeline.widget().set_sensitive(sensitive);
         self.convert_button
             .set_sensitive(sensitive && self.media.borrow().is_some());
         if sensitive {
@@ -1281,7 +1306,7 @@ impl MainWindow {
                     Some(speed) => self.i18n.borrow().tf("progress_speed", &[("speed", speed)]),
                     None => self.i18n.borrow().t("progress"),
                 };
-                self.status_label.set_text(&text);
+                self.progress_bar.set_tooltip_text(Some(&text));
             }
             JobEvent::Done(path) => {
                 self.finish_job_ui();
@@ -1319,11 +1344,12 @@ impl MainWindow {
         self.job_events.borrow_mut().take();
         self.busy.set(false);
         self.progress_box.set_visible(false);
-        self.cancel_button.set_visible(false);
+        self.convert_button.set_visible(true);
         self.cancel_button.set_sensitive(true);
         self.set_controls_sensitive(true);
         self.convert_button
-            .set_label(&self.i18n.borrow().t("convert"));
+            .set_label(&self.i18n.borrow().t("export_video"));
+        self.progress_bar.set_tooltip_text(None);
         self.update_convert_sensitivity();
     }
 
@@ -1372,15 +1398,6 @@ impl MainWindow {
 // ----------------------------------------------------------------------
 // Helpers
 // ----------------------------------------------------------------------
-
-fn time_entry() -> gtk::Entry {
-    let entry = gtk::Entry::new();
-    entry.set_width_chars(13);
-    entry.set_max_width_chars(13);
-    gtk::prelude::EntryExt::set_alignment(&entry, 0.5);
-    entry.set_placeholder_text(Some("00:00:00.000"));
-    entry
-}
 
 fn apply_combo(row: &adw::ComboRow, labels: &[&str], selected: u32) {
     let model = gtk::StringList::new(labels);
@@ -1472,14 +1489,5 @@ mod tests {
     fn size_formatting() {
         assert_eq!(format_size(512), "512 B");
         assert_eq!(format_size(2 * 1024 * 1024), "2.0 MB");
-    }
-
-    #[test]
-    fn markers_require_a_real_range() {
-        assert!(!trim_range_ok(0.0, 0.0));
-        assert!(!trim_range_ok(0.0, 0.001));
-        assert!(!trim_range_ok(5.0, 4.0));
-        assert!(trim_range_ok(0.0, 0.1));
-        assert!(trim_range_ok(2.0, 12.0));
     }
 }

@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           cropper
-Version:        1.3.0
+Version:        2.0.0
 Release:        1%{?dist}
 Summary:        Minimal video trimmer and converter powered by FFmpeg
 
@@ -73,6 +73,11 @@ appstreamcli refresh-cache --force &>/dev/null || :
 %{_datadir}/cropper/locales/*.toml
 
 %changelog
+* Sat Dec 12 2026 Nebugodanesser <nebugodanesser@users.noreply.github.com> - 2.0.0-1
+- Add full timeline editing with split, trim, ripple delete, reorder, undo,
+  redo, zoom, and fit.
+- Preview the edited sequence and export multiple segments in a single pass.
+- Move export progress to the header and refine the two-column layout.
 * Thu Dec 10 2026 Nebugodanesser <nebugodanesser@users.noreply.github.com> - 1.3.0-1
 - Initial RPM package.
 - Add Fedora support with OpenH264 fallback and FFmpeg 9 GIF fix.

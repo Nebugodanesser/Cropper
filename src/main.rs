@@ -3,6 +3,7 @@ mod i18n;
 mod paths;
 mod preview;
 mod settings;
+mod timeline;
 mod window;
 
 use gtk::prelude::*;

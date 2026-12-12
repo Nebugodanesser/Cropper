@@ -124,6 +124,10 @@ impl OutputFormat {
         self == OutputFormat::Mp3
     }
 
+    pub fn uses_video(self) -> bool {
+        self != OutputFormat::Mp3
+    }
+
     /// Whether quality controls (CRF, bitrate, GIF size) apply.
     pub fn uses_quality(self) -> bool {
         self != OutputFormat::Copy
@@ -537,43 +541,21 @@ pub fn format_short(seconds: f64) -> String {
     }
 }
 
-/// Accepts `SS`, `MM:SS` or `HH:MM:SS`, with an optional decimal fraction.
-pub fn parse_timecode(text: &str) -> Option<f64> {
-    let text = text.trim().replace(',', ".");
-    if text.is_empty() {
-        return None;
-    }
-    let parts: Vec<&str> = text.split(':').collect();
-    if parts.len() > 3 {
-        return None;
-    }
-    let mut values = Vec::with_capacity(parts.len());
-    for part in &parts {
-        if part.is_empty() {
-            return None;
-        }
-        let value: f64 = part.parse().ok()?;
-        if !value.is_finite() || value < 0.0 {
-            return None;
-        }
-        values.push(value);
-    }
-    let seconds = match values.as_slice() {
-        [seconds] => *seconds,
-        [minutes, seconds] => minutes * 60.0 + seconds,
-        [hours, minutes, seconds] => hours * 3600.0 + minutes * 60.0 + seconds,
-        _ => return None,
-    };
-    if seconds.is_finite() && seconds >= 0.0 {
-        Some(seconds)
-    } else {
-        None
-    }
-}
-
 // ---------------------------------------------------------------------------
 // FFmpeg jobs
 // ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TrimSegment {
+    pub start: f64,
+    pub end: f64,
+}
+
+impl TrimSegment {
+    pub fn duration(self) -> f64 {
+        (self.end - self.start).max(0.0)
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct TranscodeJob {
@@ -583,21 +565,38 @@ pub struct TranscodeJob {
     pub quality: Quality,
     pub resolution: Resolution,
     pub h264_encoder: H264Encoder,
-    pub start: f64,
-    pub end: f64,
-    /// Duration of the source, used for progress when no end is set.
+    /// Ordered clips to concatenate. A single clip uses the fast seek path.
+    pub segments: Vec<TrimSegment>,
+    pub has_audio: bool,
+    /// Duration of the source, used for progress when no clips are set.
     pub source_duration: f64,
 }
 
 impl TranscodeJob {
     pub fn output_duration(&self) -> f64 {
-        if self.end > self.start + 0.001 {
-            self.end - self.start
-        } else if self.source_duration > 0.0 {
-            self.source_duration
+        let total: f64 = self.segments.iter().map(|segment| segment.duration()).sum();
+        if total > 0.001 {
+            total
         } else {
-            0.0
+            self.source_duration.max(0.0)
         }
+    }
+
+    fn segments(&self) -> Vec<TrimSegment> {
+        if self.segments.is_empty() {
+            vec![TrimSegment {
+                start: 0.0,
+                end: self.source_duration.max(0.0),
+            }]
+        } else {
+            self.segments.clone()
+        }
+    }
+
+    fn is_mp4(&self) -> bool {
+        self.output
+            .extension()
+            .is_some_and(|extension| extension.eq_ignore_ascii_case("mp4"))
     }
 
     pub fn build_args(&self) -> Vec<String> {
@@ -612,107 +611,149 @@ impl TranscodeJob {
             "-nostats".to_string(),
         ];
 
-        if self.start > 0.001 {
-            args.push("-ss".to_string());
-            args.push(format!("{:.3}", self.start));
-        }
+        let segments = self.segments();
+        let single = segments.len() == 1;
 
-        args.push("-i".to_string());
-        args.push(self.input.to_string_lossy().into_owned());
-
-        if self.end > self.start + 0.001 {
-            args.push("-t".to_string());
-            args.push(format!("{:.3}", self.end - self.start));
+        if single {
+            let segment = segments[0];
+            if segment.start > 0.001 {
+                args.push("-ss".to_string());
+                args.push(format!("{:.3}", segment.start));
+            }
+            args.push("-i".to_string());
+            args.push(self.input.to_string_lossy().into_owned());
+            if segment.duration() > 0.001 {
+                args.push("-t".to_string());
+                args.push(format!("{:.3}", segment.duration()));
+            }
+        } else {
+            args.push("-i".to_string());
+            args.push(self.input.to_string_lossy().into_owned());
         }
 
         match self.format {
-            OutputFormat::Copy => {
+            OutputFormat::Copy if single => {
                 args.extend(["-map", "0", "-c", "copy"].map(str::to_string));
+            }
+            OutputFormat::Copy => {
+                // Concatenating arbitrary cuts requires re-encoding: stream copy
+                // can only cut on keyframes and cannot join the pieces again.
+                self.push_multi_video(&mut args, &segments);
+            }
+            OutputFormat::Gif if single => {
+                let filter = format!(
+                    "[0:v:0]fps={},scale={}:-2:flags=lanczos,split[s0][s1];\
+                     [s0]palettegen=max_colors=256:stats_mode=diff[p];\
+                     [s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+                    self.quality.gif_fps(),
+                    self.quality.gif_width()
+                );
+                args.extend(["-an", "-filter_complex"].map(str::to_string));
+                args.push(filter);
+                args.extend(["-loop", "0"].map(str::to_string));
+            }
+            OutputFormat::Gif => self.push_multi_gif(&mut args, &segments),
+            OutputFormat::Mp3 if single => {
+                args.extend(["-map", "0:a:0", "-vn"].map(str::to_string));
+                self.push_audio_codec(&mut args);
+            }
+            OutputFormat::Mp3 => self.push_multi_mp3(&mut args, &segments),
+            OutputFormat::Mp4
+            | OutputFormat::Mp4Hevc
+            | OutputFormat::Mkv
+            | OutputFormat::MkvHevc
+            | OutputFormat::Webm
+                if single =>
+            {
+                args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(str::to_string));
+                self.push_video_codec(&mut args);
+                if self.has_audio {
+                    self.push_audio_codec(&mut args);
+                }
+                if self.format == OutputFormat::Mp4 || self.format == OutputFormat::Mp4Hevc {
+                    args.extend(["-movflags", "+faststart"].map(str::to_string));
+                }
+                push_scale(&mut args, self.resolution);
             }
             OutputFormat::Mp4
             | OutputFormat::Mp4Hevc
             | OutputFormat::Mkv
-            | OutputFormat::MkvHevc => {
-                args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(str::to_string));
-                match self.format {
-                    OutputFormat::Mp4 | OutputFormat::Mkv => match self.h264_encoder {
-                        H264Encoder::X264 => {
-                            args.extend(
-                                [
-                                    "-c:v",
-                                    self.h264_encoder.name(),
-                                    "-preset",
-                                    "medium",
-                                    "-crf",
-                                    &self.quality.crf().to_string(),
-                                    "-pix_fmt",
-                                    "yuv420p",
-                                    "-profile:v",
-                                    "high",
-                                ]
-                                .map(str::to_string),
-                            );
-                        }
-                        H264Encoder::OpenH264 => {
-                            // Fedora's ffmpeg-free build has no libx264. OpenH264
-                            // only exposes bitrate-based rate control.
-                            args.extend(
-                                [
-                                    "-c:v",
-                                    self.h264_encoder.name(),
-                                    "-b:v",
-                                    self.quality.h264_bitrate(),
-                                    "-rc_mode",
-                                    "bitrate",
-                                    "-allow_skip_frames",
-                                    "1",
-                                    "-pix_fmt",
-                                    "yuv420p",
-                                    "-profile:v",
-                                    "high",
-                                ]
-                                .map(str::to_string),
-                            );
-                        }
-                    },
-                    OutputFormat::Mp4Hevc | OutputFormat::MkvHevc => {
+            | OutputFormat::MkvHevc
+            | OutputFormat::Webm => self.push_multi_video(&mut args, &segments),
+        }
+
+        args.push(self.output.to_string_lossy().into_owned());
+        args
+    }
+
+    fn push_video_codec(&self, args: &mut Vec<String>) {
+        match self.format {
+            OutputFormat::Mp4 | OutputFormat::Mkv | OutputFormat::Copy => {
+                match self.h264_encoder {
+                    H264Encoder::X264 => {
                         args.extend(
                             [
                                 "-c:v",
-                                "libx265",
+                                self.h264_encoder.name(),
                                 "-preset",
                                 "medium",
                                 "-crf",
-                                &self.quality.hevc_crf().to_string(),
+                                &self.quality.crf().to_string(),
                                 "-pix_fmt",
                                 "yuv420p",
-                                // x265 logs to stderr at info level and would
-                                // push real errors out of the captured tail.
-                                "-x265-params",
-                                "log-level=error",
+                                "-profile:v",
+                                "high",
                             ]
                             .map(str::to_string),
                         );
-                        if self.format == OutputFormat::Mp4Hevc {
-                            // `hvc1` keeps QuickTime and Apple devices happy.
-                            args.extend(["-tag:v", "hvc1"].map(str::to_string));
-                        }
                     }
-                    OutputFormat::Webm
-                    | OutputFormat::Copy
-                    | OutputFormat::Gif
-                    | OutputFormat::Mp3 => unreachable!("handled by the surrounding match"),
+                    H264Encoder::OpenH264 => {
+                        // Fedora's ffmpeg-free build has no libx264. OpenH264
+                        // only exposes bitrate-based rate control.
+                        args.extend(
+                            [
+                                "-c:v",
+                                self.h264_encoder.name(),
+                                "-b:v",
+                                self.quality.h264_bitrate(),
+                                "-rc_mode",
+                                "bitrate",
+                                "-allow_skip_frames",
+                                "1",
+                                "-pix_fmt",
+                                "yuv420p",
+                                "-profile:v",
+                                "high",
+                            ]
+                            .map(str::to_string),
+                        );
+                    }
                 }
-                if matches!(self.format, OutputFormat::Mp4 | OutputFormat::Mp4Hevc) {
-                    args.extend(["-movflags", "+faststart"].map(str::to_string));
+            }
+            OutputFormat::Mp4Hevc | OutputFormat::MkvHevc => {
+                args.extend(
+                    [
+                        "-c:v",
+                        "libx265",
+                        "-preset",
+                        "medium",
+                        "-crf",
+                        &self.quality.hevc_crf().to_string(),
+                        "-pix_fmt",
+                        "yuv420p",
+                        // x265 logs to stderr at info level and would push real
+                        // errors out of the captured tail.
+                        "-x265-params",
+                        "log-level=error",
+                    ]
+                    .map(str::to_string),
+                );
+                if self.format == OutputFormat::Mp4Hevc {
+                    // `hvc1` keeps QuickTime and Apple devices happy.
+                    args.extend(["-tag:v", "hvc1"].map(str::to_string));
                 }
-                args.extend(["-c:a", "aac"].map(str::to_string));
-                args.push("-b:a".to_string());
-                args.push(format!("{}k", self.quality.audio_kbps()));
-                push_scale(&mut args, self.resolution);
             }
             OutputFormat::Webm => {
-                args.extend(["-map", "0:v:0", "-map", "0:a:0?"].map(str::to_string));
                 args.extend(
                     [
                         "-c:v",
@@ -727,32 +768,17 @@ impl TranscodeJob {
                         "good",
                         "-cpu-used",
                         "3",
-                        "-c:a",
-                        "libopus",
-                        "-b:a",
-                        &format!("{}k", self.quality.audio_kbps()),
                     ]
                     .map(str::to_string),
                 );
-                push_scale(&mut args, self.resolution);
             }
-            OutputFormat::Gif => {
-                let filter = format!(
-                    "[0:v:0]fps={},scale={}:-2:flags=lanczos,split[s0][s1];\
-                     [s0]palettegen=max_colors=256:stats_mode=diff[p];\
-                     [s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
-                    self.quality.gif_fps(),
-                    self.quality.gif_width()
-                );
-                // The filter graph already selects [0:v:0]. Adding `-map 0:v:0`
-                // as well makes current FFmpeg map a second video stream and the
-                // GIF muxer rejects the output.
-                args.extend(["-an", "-filter_complex"].map(str::to_string));
-                args.push(filter);
-                args.extend(["-loop", "0"].map(str::to_string));
-            }
+            OutputFormat::Gif | OutputFormat::Mp3 => {}
+        }
+    }
+
+    fn push_audio_codec(&self, args: &mut Vec<String>) {
+        match self.format {
             OutputFormat::Mp3 => {
-                args.extend(["-map", "0:a:0", "-vn"].map(str::to_string));
                 args.extend(
                     [
                         "-c:a",
@@ -763,10 +789,124 @@ impl TranscodeJob {
                     .map(str::to_string),
                 );
             }
+            OutputFormat::Webm => {
+                args.extend(
+                    [
+                        "-c:a",
+                        "libopus",
+                        "-b:a",
+                        &format!("{}k", self.quality.audio_kbps()),
+                    ]
+                    .map(str::to_string),
+                );
+            }
+            OutputFormat::Gif => {}
+            _ => {
+                args.extend(["-c:a", "aac"].map(str::to_string));
+                args.push("-b:a".to_string());
+                args.push(format!("{}k", self.quality.audio_kbps()));
+            }
+        }
+    }
+
+    fn push_multi_video(&self, args: &mut Vec<String>, segments: &[TrimSegment]) {
+        let with_audio = self.has_audio;
+        let mut parts: Vec<String> = Vec::new();
+        for (index, segment) in segments.iter().enumerate() {
+            parts.push(format!(
+                "[0:v:0]trim=start={:.3}:end={:.3},setpts=PTS-STARTPTS[v{index}]",
+                segment.start, segment.end
+            ));
+            if with_audio {
+                parts.push(format!(
+                    "[0:a:0]atrim=start={:.3}:end={:.3},asetpts=PTS-STARTPTS[a{index}]",
+                    segment.start, segment.end
+                ));
+            }
         }
 
-        args.push(self.output.to_string_lossy().into_owned());
-        args
+        let mut video_label = "cv".to_string();
+        if with_audio {
+            let inputs: String = (0..segments.len())
+                .map(|index| format!("[v{index}][a{index}]"))
+                .collect();
+            parts.push(format!(
+                "{inputs}concat=n={}:v=1:a=1[cv][ca]",
+                segments.len()
+            ));
+        } else {
+            let inputs: String = (0..segments.len())
+                .map(|index| format!("[v{index}]"))
+                .collect();
+            parts.push(format!("{inputs}concat=n={}:v=1:a=0[cv]", segments.len()));
+        }
+
+        if let Some(height) = self.resolution.height() {
+            parts.push(format!("[cv]scale=-2:min(ih\\,{height})[v]"));
+            video_label = "v".to_string();
+        }
+
+        args.push("-filter_complex".to_string());
+        args.push(parts.join(";"));
+        args.push("-map".to_string());
+        args.push(format!("[{video_label}]"));
+        if with_audio {
+            args.push("-map".to_string());
+            args.push("[ca]".to_string());
+        }
+        self.push_video_codec(args);
+        if with_audio {
+            self.push_audio_codec(args);
+        } else if self.format.uses_video() {
+            args.extend(["-an"].map(str::to_string));
+        }
+        if matches!(self.format, OutputFormat::Mp4 | OutputFormat::Mp4Hevc)
+            || (self.format == OutputFormat::Copy && self.is_mp4())
+        {
+            args.extend(["-movflags", "+faststart"].map(str::to_string));
+        }
+    }
+
+    fn push_multi_gif(&self, args: &mut Vec<String>, segments: &[TrimSegment]) {
+        let mut parts: Vec<String> = Vec::new();
+        for (index, segment) in segments.iter().enumerate() {
+            parts.push(format!(
+                "[0:v:0]trim=start={:.3}:end={:.3},setpts=PTS-STARTPTS[v{index}]",
+                segment.start, segment.end
+            ));
+        }
+        let inputs: String = (0..segments.len())
+            .map(|index| format!("[v{index}]"))
+            .collect();
+        parts.push(format!("{inputs}concat=n={}:v=1:a=0[cat]", segments.len()));
+        parts.push(format!(
+            "[cat]fps={},scale={}:-2:flags=lanczos,split[s0][s1];\
+             [s0]palettegen=max_colors=256:stats_mode=diff[p];\
+             [s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+            self.quality.gif_fps(),
+            self.quality.gif_width()
+        ));
+        args.extend(["-an", "-filter_complex"].map(str::to_string));
+        args.push(parts.join(";"));
+        args.extend(["-loop", "0"].map(str::to_string));
+    }
+
+    fn push_multi_mp3(&self, args: &mut Vec<String>, segments: &[TrimSegment]) {
+        let mut parts: Vec<String> = Vec::new();
+        for (index, segment) in segments.iter().enumerate() {
+            parts.push(format!(
+                "[0:a:0]atrim=start={:.3}:end={:.3},asetpts=PTS-STARTPTS[a{index}]",
+                segment.start, segment.end
+            ));
+        }
+        let inputs: String = (0..segments.len())
+            .map(|index| format!("[a{index}]"))
+            .collect();
+        parts.push(format!("{inputs}concat=n={}:v=0:a=1[ca]", segments.len()));
+        args.push("-filter_complex".to_string());
+        args.push(parts.join(";"));
+        args.extend(["-map", "[ca]", "-vn"].map(str::to_string));
+        self.push_audio_codec(args);
     }
 }
 
@@ -960,22 +1100,20 @@ mod tests {
             quality: Quality::Standard,
             resolution: Resolution::Original,
             h264_encoder: H264Encoder::X264,
-            start: 10.0,
-            end: 25.5,
+            segments: vec![TrimSegment {
+                start: 10.0,
+                end: 25.5,
+            }],
+            has_audio: true,
             source_duration: 60.0,
         }
     }
 
     #[test]
-    fn timecode_roundtrip() {
+    fn timecode_formatting() {
         assert_eq!(format_timecode(0.0), "00:00:00.000");
         assert_eq!(format_timecode(65.25), "00:01:05.250");
         assert_eq!(format_timecode(3661.5), "01:01:01.500");
-        assert_eq!(parse_timecode("1:05"), Some(65.0));
-        assert_eq!(parse_timecode("00:01:05.250"), Some(65.25));
-        assert_eq!(parse_timecode("12.5"), Some(12.5));
-        assert_eq!(parse_timecode("bad"), None);
-        assert_eq!(parse_timecode("-1"), None);
     }
 
     #[test]
@@ -1133,11 +1271,68 @@ mod tests {
         assert_eq!(progress_seconds("speed=1.2x"), None);
     }
 
+    fn multi_job(format: OutputFormat, has_audio: bool) -> TranscodeJob {
+        let mut job = job(format);
+        job.segments = vec![
+            TrimSegment {
+                start: 2.0,
+                end: 4.0,
+            },
+            TrimSegment {
+                start: 7.0,
+                end: 10.0,
+            },
+        ];
+        job.has_audio = has_audio;
+        job
+    }
+
+    fn filter_graph(args: &[String]) -> &str {
+        let index = args
+            .iter()
+            .position(|argument| argument == "-filter_complex")
+            .expect("filter graph");
+        &args[index + 1]
+    }
+
     #[test]
-    fn output_duration_uses_trim() {
+    fn multi_segment_video_uses_trim_and_concat() {
+        let args = multi_job(OutputFormat::Mp4, true).build_args();
+        let filter = filter_graph(&args);
+        assert!(filter.contains("[0:v:0]trim=start=2.000:end=4.000,setpts=PTS-STARTPTS[v0]"));
+        assert!(filter.contains("[0:v:0]trim=start=7.000:end=10.000,setpts=PTS-STARTPTS[v1]"));
+        assert!(filter.contains("[0:a:0]atrim=start=2.000:end=4.000,asetpts=PTS-STARTPTS[a0]"));
+        assert!(filter.contains("concat=n=2:v=1:a=1[cv][ca]"));
+        assert!(args.windows(2).any(|pair| pair == ["-map", "[cv]"]));
+        assert!(args.windows(2).any(|pair| pair == ["-map", "[ca]"]));
+        // The fast single-clip seek path must not be used for a montage.
+        assert!(!args.windows(2).any(|pair| pair == ["-ss", "2.000"]));
+        assert!(!args.contains(&"-t".to_string()));
+    }
+
+    #[test]
+    fn multi_segment_without_audio_concats_video_only() {
+        let args = multi_job(OutputFormat::Mkv, false).build_args();
+        let filter = filter_graph(&args);
+        assert!(filter.contains("concat=n=2:v=1:a=0[cv]"));
+        assert!(!filter.contains("atrim"));
+        assert!(args.contains(&"-an".to_string()));
+    }
+
+    #[test]
+    fn multi_segment_mp3_concats_audio_only() {
+        let args = multi_job(OutputFormat::Mp3, true).build_args();
+        let filter = filter_graph(&args);
+        assert!(filter.contains("concat=n=2:v=0:a=1[ca]"));
+        assert!(args.windows(2).any(|pair| pair == ["-map", "[ca]"]));
+        assert!(args.contains(&"-vn".to_string()));
+    }
+
+    #[test]
+    fn output_duration_uses_segments() {
         assert_eq!(job(OutputFormat::Mp4).output_duration(), 15.5);
         let mut job = job(OutputFormat::Mp4);
-        job.end = job.start;
+        job.segments.clear();
         assert_eq!(job.output_duration(), 60.0);
     }
 }

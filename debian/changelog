@@ -1,3 +1,19 @@
+cropper (2.0.0-1) unstable; urgency=medium
+
+  * Add a full timeline editor: split at the playhead, trim clips by their
+    edges, delete parts with ripple, drag clips to reorder them, undo and
+    redo, and zoom or fit the whole project.
+  * Preview the edited sequence across segment boundaries before exporting.
+  * Export multi-segment projects in a single FFmpeg pass using trim/atrim
+    and concat, with the existing video, GIF, and MP3 presets.
+  * Move export progress and cancellation to the header bar, and simplify
+    the inspector so the editor fits small screens without idle scrolling.
+  * Use equal-width columns for the preview and output panels, and keep card
+    shadows from being clipped at the window edges.
+  * Add timeline keyboard shortcuts and refresh the README and screenshots.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Sat, 12 Dec 2026 19:30:00 +0300
+
 cropper (1.3.0-1) unstable; urgency=medium
 
   * Add Fedora 45 support and RPM packaging.

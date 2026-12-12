@@ -12,41 +12,43 @@
   <summary xml:lang="de">Videos schneiden und konvertieren</summary>
   <description>
     <p>
-      Cropper is a small GNOME video trimmer and converter. Choose a video, set
-      the start and end points, pick an output format and save the result.
-      Trimming and conversion are powered by FFmpeg, with H.264, H.265, VP9,
-      Matroska, GIF, MP3 and stream-copy presets.
+      Cropper is a small GNOME video editor and converter. Split a clip into
+      parts on the timeline, trim and reorder them, choose an output format,
+      and save the result. Editing and conversion are powered by FFmpeg, with
+      H.264, H.265, VP9, Matroska, GIF, MP3 and stream-copy presets.
     </p>
     <p xml:lang="ru">
-      Cropper — небольшая программа для обрезки и конвертации видео в GNOME.
-      Выберите видео, задайте начало и конец, выберите формат и сохраните
-      результат. Обработка выполняется с помощью FFmpeg: доступны H.264, H.265,
-      VP9, Matroska, GIF, MP3 и копирование без перекодирования.
+      Cropper — небольшая программа для монтажа и конвертации видео в GNOME.
+      Разрежьте клип на фрагменты на таймлайне, обрежьте и переупорядочьте их,
+      выберите формат и сохраните результат. Обработка выполняется с помощью
+      FFmpeg: доступны H.264, H.265, VP9, Matroska, GIF, MP3 и копирование без
+      перекодирования.
     </p>
     <p xml:lang="zh_CN">
-      Cropper 是一款小巧的 GNOME 视频裁剪和转换工具。选择视频，设置开始和结束时间，
-      选择输出格式并保存结果。裁剪和转换由 FFmpeg 提供支持，包含 H.264、H.265、
-      VP9、Matroska、GIF、MP3 以及无需重新编码的流复制预设。
+      Cropper 是一款小巧的 GNOME 视频编辑和转换工具。在时间线上将片段拆分，
+      裁剪并重新排序，选择输出格式并保存结果。编辑和转换由 FFmpeg 提供支持，
+      包含 H.264、H.265、VP9、Matroska、GIF、MP3 以及无需重新编码的流复制预设。
     </p>
     <p xml:lang="es">
-      Cropper es un pequeño recortador y convertidor de vídeo para GNOME. Elige un
-      vídeo, establece los puntos de inicio y fin, selecciona un formato de salida y
-      guarda el resultado. El recorte y la conversión usan FFmpeg, con ajustes
-      predefinidos para H.264, H.265, VP9, Matroska, GIF, MP3 y copia directa sin
-      recodificar.
+      Cropper es un pequeño editor y convertidor de vídeo para GNOME. Divide un
+      vídeo en partes en la línea de tiempo, recórtalas y reordénalas, elige un
+      formato de salida y guarda el resultado. La edición y la conversión usan
+      FFmpeg, con ajustes predefinidos para H.264, H.265, VP9, Matroska, GIF,
+      MP3 y copia directa sin recodificar.
     </p>
     <p xml:lang="fr">
-      Cropper est un petit outil de découpe et de conversion de vidéos pour GNOME.
-      Choisissez une vidéo, définissez les points de début et de fin, sélectionnez
-      un format de sortie et enregistrez le résultat. La découpe et la conversion
-      sont assurées par FFmpeg, avec des préréglages H.264, H.265, VP9, Matroska,
-      GIF, MP3 et copie directe sans réencodage.
+      Cropper est un petit éditeur et convertisseur de vidéos pour GNOME.
+      Découpez un clip en parties sur la timeline, rognez-les et réorganisez-les,
+      choisissez un format de sortie et enregistrez le résultat. L’édition et la
+      conversion sont assurées par FFmpeg, avec des préréglages H.264, H.265,
+      VP9, Matroska, GIF, MP3 et copie directe sans réencodage.
     </p>
     <p xml:lang="de">
-      Cropper ist ein kleiner Videozuschnitt- und -konverter für GNOME. Wähle ein
-      Video aus, lege Anfang und Ende fest, wähle ein Ausgabeformat und speichere
-      das Ergebnis. Zuschneiden und Konvertieren übernimmt FFmpeg, mit Voreinstellungen
-      für H.264, H.265, VP9, Matroska, GIF, MP3 und direktes Kopieren ohne Neukodierung.
+      Cropper ist ein kleiner Videoeditor und -konverter für GNOME. Teile einen
+      Clip auf der Zeitleiste in Abschnitte, schneide und sortiere sie, wähle ein
+      Ausgabeformat und speichere das Ergebnis. Bearbeitung und Konvertierung
+      übernimmt FFmpeg, mit Voreinstellungen für H.264, H.265, VP9, Matroska,
+      GIF, MP3 und direktes Kopieren ohne Neukodierung.
     </p>
   </description>
   <url type="homepage">https://github.com/Nebugodanesser/Cropper</url>
@@ -65,6 +67,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.0" date="2026-12-12" type="stable">
+      <description>
+        <p>Introduces a full timeline editor with splitting, edge trimming, ripple deletion, drag-to-reorder, undo and redo, zoom and fit, and live sequence preview. Exports now join all timeline segments in a single FFmpeg pass. Export progress moves to the header bar, and the layout is more compact.</p>
+      </description>
+    </release>
     <release version="1.3.0" date="2026-12-10" type="stable">
       <description>
         <p>Adds Fedora 45 support and RPM packaging, falls back to OpenH264 when the installed FFmpeg build lacks libx264, hides MP4/MKV when no H.264 encoder is available, and fixes GIF output with FFmpeg 9.</p>

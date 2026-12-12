@@ -144,6 +144,7 @@ fn ensure_preroll(
 pub struct Preview {
     root: gtk::Box,
     video: gtk::Video,
+    controls: gtk::Box,
     play_button: gtk::Button,
     scale: gtk::Scale,
     time_label: gtk::Label,
@@ -266,6 +267,7 @@ impl Preview {
         Self {
             root,
             video,
+            controls,
             play_button,
             scale,
             time_label,
@@ -475,6 +477,65 @@ impl Preview {
                 "media-playback-start-symbolic"
             });
         }
+    }
+
+    /// Hide the compact transport bar when the timeline owns playback.
+    pub fn set_controls_visible(&self, visible: bool) {
+        self.controls.set_visible(visible);
+    }
+
+    pub fn play(&self) {
+        self.prerolling.set(false);
+        if let Some(stream) = self.stream.borrow().as_ref() {
+            stream.set_muted(false);
+            stream.play();
+        }
+    }
+
+    pub fn seek(&self, seconds: f64) {
+        let total = self.fallback_duration.get();
+        let seconds = if total > 0.0 {
+            seconds.clamp(0.0, total)
+        } else {
+            seconds.max(0.0)
+        };
+        self.pending_seek.set(Some(seconds));
+        set_time_text(&self.time_label, seconds, total);
+        schedule_seek(
+            self.stream.clone(),
+            self.pending_seek.clone(),
+            self.seek_deadline.clone(),
+            self.seek_source.clone(),
+        );
+    }
+
+    /// Seek immediately when the stream is ready. Used when moving between
+    /// clips during playback, where waiting for the slider debounce would let
+    /// the old position play for another frame or two.
+    pub fn seek_now(&self, seconds: f64) {
+        let total = self.fallback_duration.get();
+        let seconds = if total > 0.0 {
+            seconds.clamp(0.0, total)
+        } else {
+            seconds.max(0.0)
+        };
+        self.pending_seek.set(Some(seconds));
+        set_time_text(&self.time_label, seconds, total);
+        if !apply_pending_seek(&self.stream, &self.pending_seek, &self.seek_deadline) {
+            schedule_seek(
+                self.stream.clone(),
+                self.pending_seek.clone(),
+                self.seek_deadline.clone(),
+                self.seek_source.clone(),
+            );
+        }
+    }
+
+    pub fn is_ended(&self) -> bool {
+        self.stream
+            .borrow()
+            .as_ref()
+            .is_some_and(|stream| stream.is_ended())
     }
 
     fn update_time_label(&self, position: f64, total: f64) {
