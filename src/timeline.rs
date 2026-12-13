@@ -995,10 +995,10 @@ fn fit(state: &Rc<State>, drawing: &gtk::DrawingArea, scroll: &gtk::ScrolledWind
     if total <= 0.0 {
         return;
     }
-    // Leave room for the ruler label that extends to the right of the last
-    // tick and for the vertical scrollbar.
+    // Labels are centered over their ticks, so symmetric padding is enough to
+    // keep the first and last labels inside the drawing area.
     let available = scroll.width().max(320) as f64;
-    let px = ((available - PAD * 2.0 - 42.0) / total).clamp(MIN_PX, MAX_PX);
+    let px = ((available - PAD * 2.0) / total).clamp(MIN_PX, MAX_PX);
     state.fit_mode.set(true);
     state.fit_width.set(available);
     state.px_per_sec.set(px);
@@ -1089,7 +1089,16 @@ fn draw_timeline(state: &Rc<State>, area: &gtk::DrawingArea, cr: &cairo::Context
             cr.set_source_rgba(fr, fgc, fb, 0.72);
             cr.set_font_size(10.0);
             let label = ruler_label(tick, step);
-            cr.move_to(x + 4.0, RULER_H - 10.0);
+            let text_width = cr
+                .text_extents(&label)
+                .map(|extents| extents.width())
+                .unwrap_or(0.0);
+            // Center the label over its tick, but keep the first and last
+            // labels fully inside the drawing area.
+            let label_x = (x - text_width / 2.0)
+                .min(width - text_width - 2.0)
+                .max(2.0);
+            cr.move_to(label_x, RULER_H - 10.0);
             let _ = cr.show_text(&label);
         }
         tick += step;

@@ -294,8 +294,8 @@ Prebuilt packages are attached to
 [GitHub releases](https://github.com/Nebugodanesser/Cropper/releases):
 
 ```bash
-sudo apt install ./cropper_2.0.0-1_amd64.deb
-sudo dnf install ./cropper-2.0.0-1.fc45.x86_64.rpm
+sudo apt install ./cropper_2.0.1-1_amd64.deb
+sudo dnf install ./cropper-2.0.1-1.fc45.x86_64.rpm
 ```
 
 ## Publishing

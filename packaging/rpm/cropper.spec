@@ -1,7 +1,7 @@
 %global debug_package %{nil}
 
 Name:           cropper
-Version:        2.0.0
+Version:        2.0.1
 Release:        1%{?dist}
 Summary:        Minimal video trimmer and converter powered by FFmpeg
 
@@ -73,6 +73,9 @@ appstreamcli refresh-cache --force &>/dev/null || :
 %{_datadir}/cropper/locales/*.toml
 
 %changelog
+* Sun Dec 13 2026 Nebugodanesser <nebugodanesser@users.noreply.github.com> - 2.0.1-1
+- Center timeline ruler labels over their tick marks.
+- Use the full available width in Fit mode without a trailing gap.
 * Sat Dec 12 2026 Nebugodanesser <nebugodanesser@users.noreply.github.com> - 2.0.0-1
 - Add full timeline editing with split, trim, ripple delete, reorder, undo,
   redo, zoom, and fit.

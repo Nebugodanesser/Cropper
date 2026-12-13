@@ -1,3 +1,12 @@
+cropper (2.0.1-1) unstable; urgency=medium
+
+  * Center the timeline ruler labels over their tick marks, and keep the
+    first and last labels inside the drawing area.
+  * Use the full available width in Fit mode instead of reserving space for
+    a right-aligned label, and re-fit correctly after manual zooming.
+
+ -- Nebugodanesser <nebugodanesser@users.noreply.github.com>  Sun, 13 Dec 2026 12:00:00 +0300
+
 cropper (2.0.0-1) unstable; urgency=medium
 
   * Add a full timeline editor: split at the playhead, trim clips by their

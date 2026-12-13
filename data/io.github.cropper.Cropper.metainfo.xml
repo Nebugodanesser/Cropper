@@ -67,6 +67,11 @@
   </developer>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="2.0.1" date="2026-12-13" type="stable">
+      <description>
+        <p>Centers the timeline ruler labels over their tick marks and makes the timeline use the full available width in Fit mode.</p>
+      </description>
+    </release>
     <release version="2.0.0" date="2026-12-12" type="stable">
       <description>
         <p>Introduces a full timeline editor with splitting, edge trimming, ripple deletion, drag-to-reorder, undo and redo, zoom and fit, and live sequence preview. Exports now join all timeline segments in a single FFmpeg pass. Export progress moves to the header bar, and the layout is more compact.</p>
